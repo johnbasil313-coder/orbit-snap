@@ -64,8 +64,9 @@ export class OrbitSnapRenderer {
     ctx.fillStyle = aura;
     ctx.fillRect(0, 0, w, h);
 
-    // Compute world-to-screen transform
-    const scale = Math.min(w / WORLD_WIDTH, h / 720);
+    // Compute world-to-screen transform (including subtle Bullet-Time camera zoom pulse)
+    const baseScale = Math.min(w / WORLD_WIDTH, h / 720);
+    const scale = baseScale * engine.cameraZoom;
     const anchorScreenY = h * 0.68;
 
     // 2. Parallax Starfield & Cyber Grid
@@ -135,13 +136,27 @@ export class OrbitSnapRenderer {
 
     ctx.restore();
 
-    // 10. Fever edge vignette & impact screen flash
+    // 10. Fever edge vignette, Bullet-Time Graze radial edge flash & impact screen flash
     if (engine.feverActive) {
       const pulse = 0.1 + Math.sin(engine.elapsed * 8) * 0.04;
       const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.32, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
       vig.addColorStop(0, 'rgba(255, 225, 86, 0)');
       vig.addColorStop(1, `rgba(255, 165, 48, ${pulse.toFixed(3)})`);
       ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    if (engine.grazeEdgeFlash > 0.005) {
+      const f = clamp(engine.grazeEdgeFlash, 0, 1);
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const innerR = Math.min(w, h) * 0.26;
+      const outerR = Math.max(w, h) * 0.72;
+      const edgeGrad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+      edgeGrad.addColorStop(0, 'rgba(56, 242, 255, 0)');
+      edgeGrad.addColorStop(0.62, `rgba(56, 242, 255, ${(f * 0.15).toFixed(3)})`);
+      edgeGrad.addColorStop(1, `rgba(180, 248, 255, ${(f * 0.38).toFixed(3)})`);
+      ctx.fillStyle = edgeGrad;
       ctx.fillRect(0, 0, w, h);
     }
 

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BULLET_TIME_DURATION,
+  BULLET_TIME_SCALE,
+  BULLET_TIME_ZOOM,
   FEVER_STREAK_THRESHOLD,
   GAMEOVER_LOCKOUT_SECONDS,
   LAUNCH_SPEED,
+  ORB_RADIUS,
   getMedalForScore,
   getPaletteForScore,
 } from '../src/game/constants';
@@ -423,5 +427,180 @@ describe('OrbitSnapEngine simulation', () => {
     const reEquip = engine.buyOrEquipTrail('ribbon');
     expect(reEquip).toEqual({ ok: true, bought: false });
     expect(engine.stats.shards).toBe(2);
+  });
+
+  it('triggers Bullet-Time Graze slow-motion (0.35x for 0.22s), zooms camera, preserves exact hitboxes, and decays cleanly back to 1.0x', () => {
+    const engine = new OrbitSnapEngine({ rng: createSeededRng(202), persist: false });
+    const events: GameEvent[] = [];
+    engine.onEvent((e) => events.push(e));
+    engine.handleTap(); // title -> playing
+
+    const curr = engine.getCurrentRing();
+    const next = engine.getNextRing()!;
+    next.driftAmp = 0;
+
+    // Aim directly straight up from ring 0 along a clean flight path
+    const angle = computePerfectLaunchAngle(
+      curr.x,
+      curr.y,
+      curr.radius,
+      curr.direction,
+      next.x,
+      next.y
+    )!;
+    const origin = getOrbitPosition(curr.x, curr.y, curr.radius, angle);
+    const dx = next.x - origin.x;
+    const dy = next.y - origin.y;
+    const dist = Math.hypot(dx, dy);
+    const dirX = dx / dist;
+    const dirY = dy / dist;
+    const perpX = -dirY;
+    const perpY = dirX;
+
+    // Place a stationary crimson blocker strictly inside the graze ring but outside the lethal hitbox
+    const blockerRadius = 10;
+    const exactHitDist = ORB_RADIUS + blockerRadius - 1.5; // 18.0
+    const safeGrazeOffset = exactHitDist + 8; // 26.0 (strictly > hitDist, <= hitDist + 19)
+    const midX = origin.x + dirX * (dist * 0.42) + perpX * safeGrazeOffset;
+    const midY = origin.y + dirY * (dist * 0.42) + perpY * safeGrazeOffset;
+    const relX = midX - next.x;
+    const relY = midY - next.y;
+    next.blockers = [
+      {
+        id: 9501,
+        angle: Math.atan2(relY, relX),
+        angularSpeed: 0,
+        orbitOffset: Math.hypot(relX, relY) - next.radius,
+        radius: blockerRadius,
+        alive: true,
+      },
+    ];
+
+    engine.orb.angle = angle;
+    engine.orb.x = origin.x;
+    engine.orb.y = origin.y;
+    engine.handleTap();
+
+    // Advance frame-by-frame until the graze triggers
+    let grazed = false;
+    for (let i = 0; i < 30; i++) {
+      engine.update(1 / 60);
+      if (events.some((e) => e.type === 'graze')) {
+        grazed = true;
+        break;
+      }
+    }
+
+    expect(grazed).toBe(true);
+    expect(engine.phase).toBe('playing'); // Exact hitbox kept orb alive at offset > hitDist
+    expect(engine.timeScale).toBeCloseTo(BULLET_TIME_SCALE, 5);
+    expect(engine.bulletTimeTimer).toBeCloseTo(BULLET_TIME_DURATION, 5);
+    expect(engine.grazeEdgeFlash).toBeGreaterThan(0.5);
+
+    // Next frame must advance orb at dilated 0.35x speed and pulse cameraZoom toward 1.06x
+    const xBefore = engine.orb.x;
+    const yBefore = engine.orb.y;
+    const frameDt = 1 / 60;
+    engine.update(frameDt);
+    const moved = Math.hypot(engine.orb.x - xBefore, engine.orb.y - yBefore);
+    expect(moved).toBeCloseTo(LAUNCH_SPEED * frameDt * BULLET_TIME_SCALE, 1);
+    expect(engine.cameraZoom).toBeGreaterThan(1.0);
+    expect(engine.cameraZoom).toBeLessThanOrEqual(BULLET_TIME_ZOOM);
+
+    // Step across the full 0.22s duration and verify monotonic recovery cleanly to exact 1.0x
+    let prevScale = engine.timeScale;
+    let peakZoom = engine.cameraZoom;
+    for (let i = 0; i < 20; i++) {
+      engine.update(frameDt);
+      expect(engine.timeScale).toBeGreaterThanOrEqual(prevScale - 1e-6);
+      prevScale = engine.timeScale;
+      peakZoom = Math.max(peakZoom, engine.cameraZoom);
+    }
+
+    expect(peakZoom).toBeGreaterThan(1.03);
+    expect(peakZoom).toBeLessThanOrEqual(BULLET_TIME_ZOOM);
+    expect(engine.bulletTimeTimer).toBe(0);
+    expect(engine.timeScale).toBe(1);
+    expect(engine.grazeEdgeFlash).toBe(0);
+
+    // Settle camera zoom completely back to 1.0x
+    for (let i = 0; i < 25; i++) {
+      engine.update(frameDt);
+    }
+    expect(engine.cameraZoom).toBe(1);
+
+    // Also verify grazing an active Laser Gate and a Gravity Well core each trigger Bullet-Time
+    const gateEngine = new OrbitSnapEngine({ rng: createSeededRng(203), persist: false });
+    gateEngine.handleTap();
+    const gc = gateEngine.getCurrentRing();
+    const gn = gateEngine.getNextRing()!;
+    gn.driftAmp = 0;
+    const gAngle = computePerfectLaunchAngle(gc.x, gc.y, gc.radius, gc.direction, gn.x, gn.y)!;
+    const gOrigin = getOrbitPosition(gc.x, gc.y, gc.radius, gAngle);
+    const gMidX = (gOrigin.x + gn.x) / 2;
+    const gMidY = (gOrigin.y + gn.y) / 2;
+    // Place active laser gate edge strictly inside graze zone (offset 20px horizontally from flight path)
+    gateEngine.laserGates.push({
+      id: 9601,
+      x: gMidX + 70,
+      y: gMidY,
+      halfWidth: 50, // left endpoint at gMidX + 20 (> hitDist 13, <= hitDist + 19 = 32)
+      cyclePeriod: 2.0,
+      phase: 1.7,
+      activeFraction: 0.4,
+      warnFraction: 0.15,
+      alive: true,
+    });
+    gateEngine.orb.angle = gAngle;
+    gateEngine.orb.x = gOrigin.x;
+    gateEngine.orb.y = gOrigin.y;
+    gateEngine.handleTap();
+    let gateGrazed = false;
+    for (let i = 0; i < 30; i++) {
+      gateEngine.update(frameDt);
+      if (gateEngine.timeScale < 1) {
+        gateGrazed = true;
+        break;
+      }
+    }
+    expect(gateGrazed).toBe(true);
+    expect(gateEngine.timeScale).toBeCloseTo(BULLET_TIME_SCALE, 5);
+
+    const wellEngine = new OrbitSnapEngine({ rng: createSeededRng(204), persist: false });
+    wellEngine.handleTap();
+    const wc = wellEngine.getCurrentRing();
+    const wn = wellEngine.getNextRing()!;
+    wn.driftAmp = 0;
+    const wAngle = computePerfectLaunchAngle(wc.x, wc.y, wc.radius, wc.direction, wn.x, wn.y)!;
+    const wOrigin = getOrbitPosition(wc.x, wc.y, wc.radius, wAngle);
+    const wdx = wn.x - wOrigin.x;
+    const wdy = wn.y - wOrigin.y;
+    const wdist = Math.hypot(wdx, wdy);
+    const wPerpX = -wdy / wdist;
+    const wPerpY = wdx / wdist;
+    // Gravity well coreRadius=14 => hitDist=21.5; offset 31px is safe graze with minimal deflection
+    wellEngine.gravityWells.push({
+      id: 9701,
+      x: wOrigin.x + (wdx / wdist) * (wdist * 0.45) + wPerpX * 31,
+      y: wOrigin.y + (wdy / wdist) * (wdist * 0.45) + wPerpY * 31,
+      coreRadius: 14,
+      influenceRadius: 40,
+      strength: 50,
+      spinPhase: 0,
+    });
+    wellEngine.orb.angle = wAngle;
+    wellEngine.orb.x = wOrigin.x;
+    wellEngine.orb.y = wOrigin.y;
+    wellEngine.handleTap();
+    let wellGrazed = false;
+    for (let i = 0; i < 30; i++) {
+      wellEngine.update(frameDt);
+      if (wellEngine.timeScale < 1) {
+        wellGrazed = true;
+        break;
+      }
+    }
+    expect(wellGrazed).toBe(true);
+    expect(wellEngine.timeScale).toBeCloseTo(BULLET_TIME_SCALE, 5);
   });
 });

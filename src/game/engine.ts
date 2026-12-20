@@ -1,6 +1,9 @@
 import {
   BASE_CAPTURE_MULTIPLIER,
   BASE_NEUTRAL_PERKS,
+  BULLET_TIME_DURATION,
+  BULLET_TIME_SCALE,
+  BULLET_TIME_ZOOM,
   FEVER_CAPTURE_MULTIPLIER,
   FEVER_COLOR,
   GAMEOVER_LOCKOUT_SECONDS,
@@ -103,6 +106,10 @@ export class OrbitSnapEngine {
 
   public cameraY = 0;
   public targetCameraY = 0;
+  public cameraZoom = 1;
+  public timeScale = 1;
+  public bulletTimeTimer = 0;
+  public grazeEdgeFlash = 0;
   public shakeTime = 0;
   public shakeMagnitude = 0;
   public hitStopTimer = 0;
@@ -317,6 +324,10 @@ export class OrbitSnapEngine {
     this.hitStopTimer = 0;
     this.gameOverTimer = 0;
     this.flashAlpha = 0;
+    this.timeScale = 1;
+    this.bulletTimeTimer = 0;
+    this.cameraZoom = 1;
+    this.grazeEdgeFlash = 0;
     this.decayWarnTick = -1;
     this.palette = getPaletteForScore(0);
 
@@ -492,17 +503,25 @@ export class OrbitSnapEngine {
     if (this.flashAlpha > 0) {
       this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
     }
+    if (this.grazeEdgeFlash > 0) {
+      this.grazeEdgeFlash = Math.max(0, this.grazeEdgeFlash - dt / (BULLET_TIME_DURATION + 0.06));
+    }
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
     }
 
-    this.updateParticles(dt);
-    this.updateShockwaves(dt);
-    this.updateWarpBeams(dt);
-    this.updateFloatingTexts(dt);
+    // Dilate simulation delta during Bullet-Time Graze while keeping real-time timers exact
+    const simDt = dt * this.timeScale;
+    this.advanceBulletTime(dt);
+
+    this.updateParticles(simDt);
+    this.updateShockwaves(simDt);
+    this.updateWarpBeams(simDt);
+    this.updateFloatingTexts(simDt);
 
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      this.updateCameraZoom(dt);
       return;
     }
 
@@ -516,28 +535,61 @@ export class OrbitSnapEngine {
       }
     }
 
-    this.updateRings(dt);
-    this.updateHazards(dt);
+    this.updateRings(simDt);
+    this.updateHazards(simDt);
 
     for (const shard of this.shards) {
       if (!shard.collected) {
-        shard.pulsePhase += dt * 4.5;
+        shard.pulsePhase += simDt * 4.5;
       }
     }
 
     if (this.orb.alive) {
       if (this.orb.mode === 'orbit') {
-        this.updateOrbitingOrb(dt);
+        this.updateOrbitingOrb(simDt);
       } else {
-        this.updateFlyingOrb(dt);
+        this.updateFlyingOrb(simDt);
       }
-      this.recordTrail(dt);
+      this.recordTrail(simDt);
     } else {
-      this.ageTrail(dt);
+      this.ageTrail(simDt);
     }
+
+    this.updateCameraZoom(dt);
 
     const camLerp = 1 - Math.exp(-7.5 * dt);
     this.cameraY = lerp(this.cameraY, this.targetCameraY, camLerp);
+  }
+
+  private advanceBulletTime(dt: number): void {
+    if (this.bulletTimeTimer <= 0) {
+      this.timeScale = 1;
+      return;
+    }
+    this.bulletTimeTimer = Math.max(0, this.bulletTimeTimer - dt);
+    if (this.bulletTimeTimer <= 0) {
+      this.timeScale = 1;
+      return;
+    }
+    // Hold crisp 0.35x for the first ~45% of the window, then smoothstep cleanly back to 1.0x
+    const remaining = this.bulletTimeTimer / BULLET_TIME_DURATION;
+    if (remaining >= 0.55) {
+      this.timeScale = BULLET_TIME_SCALE;
+    } else {
+      const t = clamp(1 - remaining / 0.55, 0, 1);
+      const smooth = t * t * (3 - 2 * t);
+      this.timeScale = lerp(BULLET_TIME_SCALE, 1, smooth);
+    }
+  }
+
+  private updateCameraZoom(dt: number): void {
+    const dilationStrength = clamp((1 - this.timeScale) / (1 - BULLET_TIME_SCALE), 0, 1);
+    const targetZoom = 1 + (BULLET_TIME_ZOOM - 1) * dilationStrength;
+    const zoomLerp = 1 - Math.exp(-26 * dt);
+    this.cameraZoom = lerp(this.cameraZoom, targetZoom, zoomLerp);
+    if (this.bulletTimeTimer <= 0 && Math.abs(this.cameraZoom - 1) < 0.0005) {
+      this.cameraZoom = 1;
+    }
   }
 
   private updateHazards(dt: number): void {
@@ -652,7 +704,23 @@ export class OrbitSnapEngine {
     const base = 2 + this.getActivePerks().grazePointBonus;
     const bonus = this.feverActive ? base * 2 : base;
     this.addScore(bonus);
-    this.spawnParticles(x, y, 14, '#38f2ff', 90, 240);
+
+    // Bullet-Time Graze: smooth 0.35x slow-motion pulse + radial edge flash
+    this.bulletTimeTimer = BULLET_TIME_DURATION;
+    this.timeScale = BULLET_TIME_SCALE;
+    this.grazeEdgeFlash = 1;
+
+    this.spawnParticles(x, y, 16, '#38f2ff', 95, 250);
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 5,
+      maxRadius: 52,
+      color: '#38f2ff',
+      lineWidth: 2.5,
+      age: 0,
+      maxAge: 0.32,
+    });
     this.floatingTexts.push({
       x,
       y: y - 14,
@@ -663,7 +731,7 @@ export class OrbitSnapEngine {
       age: 0,
       maxAge: 0.78,
     });
-    this.emit({ type: 'graze', score: this.score });
+    this.emit({ type: 'graze', score: this.score, snapshot: this.getSnapshot() });
   }
 
   private updateFlyingOrb(dt: number): void {
@@ -1232,6 +1300,9 @@ export class OrbitSnapEngine {
     this.failReason = reason;
     this.gameOverTimer = 0;
     this.hitStopTimer = HITSTOP_CRASH_SECONDS;
+    this.bulletTimeTimer = 0;
+    this.timeScale = 1;
+    this.grazeEdgeFlash = 0;
     this.feverActive = false;
     this.feverShield = false;
     this.streak = 0;

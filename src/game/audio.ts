@@ -819,9 +819,53 @@ export class SoundEngine {
     this.playTone(1318.51, 1567.98, 0.22, 'sine', 0.18, 0.1);
   }
 
+  /** Crisp Bullet-Time Graze: time-warp bass-swoosh + electric near-miss zip */
   private playGraze(): void {
-    this.playTone(1480, 2340, 0.085, 'sine', 0.2);
-    this.playTone(980, 1650, 0.075, 'triangle', 0.14, 0.02);
+    const ctx = this.ensureSfxContext();
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+
+    // 1. Sub-bass time-dilation drop
+    this.playTone(155, 44, 0.21, 'sine', 0.34);
+    this.playTone(230, 68, 0.17, 'triangle', 0.2);
+
+    // 2. Electric near-miss zip & crystalline spark
+    this.playTone(1240, 3150, 0.075, 'sawtooth', 0.14);
+    this.playTone(1760, 2640, 0.105, 'sine', 0.18, 0.02);
+
+    // 3. Filtered noise bass-swoosh
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2200, now);
+      filter.frequency.exponentialRampToValueAtTime(320, now + 0.19);
+      filter.Q.value = 1.8;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxBus);
+      src.start(now);
+      src.stop(now + 0.21);
+    }
+
+    // 4. Subtle brief lowpass dip on background music to accentuate slow-motion
+    if (this.musicFilter && !this.musicMuted) {
+      const targetCutoff = this.musicState.fever
+        ? 7500
+        : Math.min(6200, 3200 + this.musicState.tier * 650);
+      this.musicFilter.frequency.cancelScheduledValues(now);
+      this.musicFilter.frequency.setValueAtTime(Math.min(targetCutoff, 1800), now);
+      this.musicFilter.frequency.exponentialRampToValueAtTime(480, now + 0.045);
+      this.musicFilter.frequency.exponentialRampToValueAtTime(targetCutoff, now + 0.24);
+    }
   }
 
   private playGlitchWarn(): void {

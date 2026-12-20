@@ -95,6 +95,13 @@ describe('SoundEngine music & shooting SFX', () => {
     // Layered shooting SFX schedules 3 oscillators (sawtooth pew + triangle punch + sine sparkle) + 1 noise whoosh
     expect(mock.startedOscs.length - oscsBeforeLaunch).toBe(3);
     expect(mock.startedBuffers.length - buffersBeforeLaunch).toBe(1);
+
+    // Bullet-Time Graze SFX schedules 4 oscillators (sub bass-swoosh + electric zip) + 1 filtered noise swoosh
+    const oscsBeforeGraze = mock.startedOscs.length;
+    const buffersBeforeGraze = mock.startedBuffers.length;
+    sound.handleEvent({ type: 'graze', score: 4 });
+    expect(mock.startedOscs.length - oscsBeforeGraze).toBe(4);
+    expect(mock.startedBuffers.length - buffersBeforeGraze).toBe(1);
   });
 
   it('supports switching between Synthwave, Chiptune 8-Bit, and Deep Space themes cleanly', () => {

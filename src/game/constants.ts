@@ -33,6 +33,11 @@ export const GAMEOVER_LOCKOUT_SECONDS = 0.36;
 export const HITSTOP_CRASH_SECONDS = 0.065;
 export const HITSTOP_PERFECT_SECONDS = 0.025;
 
+/** Bullet-Time Graze slow-motion & camera feel */
+export const BULLET_TIME_SCALE = 0.35;
+export const BULLET_TIME_DURATION = 0.22;
+export const BULLET_TIME_ZOOM = 1.06;
+
 /** Special ring accent colors */
 export const TURBO_RING_COLOR = '#ff9f1c';
 export const GLITCH_RING_COLOR = '#c77dff';
