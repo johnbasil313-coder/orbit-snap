@@ -411,7 +411,8 @@ export function createLaserGateBetween(
   nextRing: Ring,
   id: number,
   tier: number,
-  rng: () => number
+  rng: () => number,
+  startOpen = false
 ): LaserGate {
   const midX = lerp(prevRing.baseX, nextRing.baseX, 0.5);
   const midY = lerp(prevRing.baseY, nextRing.baseY, 0.5);
@@ -422,7 +423,7 @@ export function createLaserGateBetween(
     y: midY,
     halfWidth: 68 + Math.min(tier - 3, 3) * 6,
     cyclePeriod,
-    phase: rng() * cyclePeriod,
+    phase: startOpen ? 0 : rng() * cyclePeriod,
     activeFraction: 0.34,
     warnFraction: 0.18,
     alive: true,

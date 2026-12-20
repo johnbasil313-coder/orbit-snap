@@ -149,9 +149,12 @@ function renderSkinBar(): void {
     skinBar.appendChild(btn);
   }
 
-  // Always show active skin's perk cleanly below the skin bar when no lock warning is active
+  // Always show active skin's perk (or Daily fair-play notice) below the skin bar
   if (skinHintTimeout === null) {
-    skinHint.textContent = `${activeSkin.perkTitle}: ${activeSkin.perkDesc}`;
+    skinHint.textContent =
+      engine.mode === 'daily'
+        ? `DAILY FAIR PLAY: ${activeSkin.name} visuals • neutral physics`
+        : `${activeSkin.perkTitle}: ${activeSkin.perkDesc}`;
     skinHint.classList.remove('hidden');
   }
 }
@@ -189,15 +192,21 @@ function syncUI(snap: GameSnapshot): void {
     tierBanner.classList.add('hidden');
   }
 
-  // Streak / Fever pill
-  if (snap.phase === 'playing' && snap.streak >= 2) {
+  // Streak / Fever / Shield pill (visible even at streak 0 when starting Shield is active)
+  if (snap.phase === 'playing' && (snap.streak >= 2 || snap.feverShield)) {
     hudStreakPill.classList.remove('hidden');
-    hudStreakPill.classList.toggle('fever', snap.feverActive);
-    hudStreakText.textContent = snap.feverActive
-      ? snap.feverShield
+    hudStreakPill.classList.toggle('fever', snap.feverActive || snap.feverShield);
+    if (snap.feverActive) {
+      hudStreakText.textContent = snap.feverShield
         ? `FEVER ×${snap.streak} • SHIELD`
-        : `FEVER ×${snap.streak}`
-      : `PERFECT ×${snap.streak}`;
+        : `FEVER ×${snap.streak}`;
+    } else if (snap.streak >= 2) {
+      hudStreakText.textContent = snap.feverShield
+        ? `PERFECT ×${snap.streak} • SHIELD`
+        : `PERFECT ×${snap.streak}`;
+    } else {
+      hudStreakText.textContent = 'SHIELD READY';
+    }
   } else {
     hudStreakPill.classList.add('hidden');
   }

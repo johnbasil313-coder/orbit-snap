@@ -1,4 +1,4 @@
-import type { MedalTier, OrbSkinDef, OrbSkinId, Palette } from './types';
+import type { MedalTier, OrbSkinDef, OrbSkinId, Palette, SkinPerks } from './types';
 
 /** Logical playfield horizontal span; rings spawn cleanly inside this corridor */
 export const WORLD_WIDTH = 420;
@@ -95,6 +95,20 @@ export const TIER_LABELS: readonly string[] = [
   'GRAVITY WELLS',
   'OVERDRIVE',
 ];
+
+/** Neutral baseline perks used in Daily Challenge for 100% fair competition */
+export const BASE_NEUTRAL_PERKS: SkinPerks = {
+  perfectRadiusMult: 1.0,
+  captureRadiusMult: 1.0,
+  launchSpeedMult: 1.0,
+  feverThreshold: FEVER_STREAK_THRESHOLD,
+  decayMult: 1.0,
+  grazeMarginBonus: 0,
+  grazePointBonus: 0,
+  hazardForgiveness: 0,
+  shardWarpBonus: 0,
+  startWithShield: false,
+};
 
 /** Unlockable neon orb skins with distinct balanced playstyle perks */
 export const ORB_SKINS: readonly OrbSkinDef[] = [

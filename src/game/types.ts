@@ -179,6 +179,16 @@ export interface Shockwave {
   maxAge: number;
 }
 
+export interface WarpBeam {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  age: number;
+  maxAge: number;
+}
+
 export interface FloatingText {
   x: number;
   y: number;
@@ -240,6 +250,7 @@ export type GameEventType =
   | 'tierUp'
   | 'warp'
   | 'graze'
+  | 'glitchWarn'
   | 'glitchFlip'
   | 'shard'
   | 'shieldSave'

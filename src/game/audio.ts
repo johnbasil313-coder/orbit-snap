@@ -508,6 +508,9 @@ export class SoundEngine {
       case 'graze':
         this.playGraze();
         break;
+      case 'glitchWarn':
+        this.playGlitchWarn();
+        break;
       case 'glitchFlip':
         this.playGlitchFlip();
         break;
@@ -646,6 +649,11 @@ export class SoundEngine {
   private playGraze(): void {
     this.playTone(1480, 2340, 0.085, 'sine', 0.2);
     this.playTone(980, 1650, 0.075, 'triangle', 0.14, 0.02);
+  }
+
+  private playGlitchWarn(): void {
+    this.playTone(780, 960, 0.045, 'triangle', 0.11);
+    this.playTone(960, 1140, 0.045, 'sine', 0.09, 0.055);
   }
 
   private playGlitchFlip(): void {

@@ -1,5 +1,6 @@
 import {
   BASE_CAPTURE_MULTIPLIER,
+  BASE_NEUTRAL_PERKS,
   FEVER_CAPTURE_MULTIPLIER,
   FEVER_COLOR,
   GAMEOVER_LOCKOUT_SECONDS,
@@ -58,7 +59,9 @@ import type {
   PersistentStats,
   Ring,
   Shockwave,
+  SkinPerks,
   Star,
+  WarpBeam,
 } from './types';
 
 export type EventListener = (event: GameEvent) => void;
@@ -77,6 +80,7 @@ export class OrbitSnapEngine {
   public gravityWells: GravityWell[] = [];
   public particles: Particle[] = [];
   public shockwaves: Shockwave[] = [];
+  public warpBeams: WarpBeam[] = [];
   public floatingTexts: FloatingText[] = [];
   public stars: Star[] = [];
   public orb!: Orb;
@@ -183,14 +187,16 @@ export class OrbitSnapEngine {
     if (!def.isUnlocked(this.stats)) return false;
     this.stats.selectedSkin = skin;
     if (this.phase === 'title') {
-      this.feverShield = def.perks.startWithShield;
+      this.feverShield = this.getActivePerks().startWithShield;
     }
     if (this.persist) saveStats(this.stats);
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
     return true;
   }
 
-  public getActivePerks() {
+  public getActivePerks(): SkinPerks {
+    // Keep Daily Challenge 100% skin-neutral for fair leaderboard competition
+    if (this.mode === 'daily') return BASE_NEUTRAL_PERKS;
     return getSkinDef(this.stats.selectedSkin).perks;
   }
 
@@ -239,6 +245,7 @@ export class OrbitSnapEngine {
     this.gravityWells = [];
     this.particles = [];
     this.shockwaves = [];
+    this.warpBeams = [];
     this.floatingTexts = [];
     this.nextRingId = 1;
 
@@ -438,6 +445,7 @@ export class OrbitSnapEngine {
 
     this.updateParticles(dt);
     this.updateShockwaves(dt);
+    this.updateWarpBeams(dt);
     this.updateFloatingTexts(dt);
 
     if (this.hitStopTimer > 0) {
@@ -530,6 +538,10 @@ export class OrbitSnapEngine {
     // Glitch ring telegraphed spin reversal during active play
     if (this.phase === 'playing' && ring.kind === 'glitch' && ring.flipInterval > 0) {
       ring.flipTimer -= dt;
+      if (ring.flipTimer <= 0.45 && ring.flipTimer > 0 && !ring.flipWarned) {
+        ring.flipWarned = true;
+        this.emit({ type: 'glitchWarn' });
+      }
       if (ring.flipTimer <= 0) {
         ring.direction = ring.direction === 1 ? -1 : 1;
         ring.flipTimer = ring.flipInterval;
@@ -902,6 +914,20 @@ export class OrbitSnapEngine {
     this.orb.minDistToEnteredRing = Number.POSITIVE_INFINITY;
     this.decayWarnTick = -1;
 
+    // Clear stale ribbon trail on Warp skip & fire a crisp hyperspace beam flash
+    if (triggerWarp) {
+      this.orb.trail = [];
+      this.warpBeams.push({
+        x1: landedRing.x,
+        y1: landedRing.y,
+        x2: ring.x,
+        y2: ring.y,
+        color: WARP_RING_COLOR,
+        age: 0,
+        maxAge: 0.42,
+      });
+    }
+
     const perks = this.getActivePerks();
     const wasFever = this.feverActive;
     let gained: number;
@@ -1043,9 +1069,9 @@ export class OrbitSnapEngine {
       const next = this.getNextRing();
       if (curr && next) {
         if (this.tier === 3) {
-          // Immediately place a Pulsing Laser Gate in Round 4 so the player sees it right away!
+          // Immediately place a Pulsing Laser Gate in 'open' phase so players are never trapped by decay
           this.laserGates.push(
-            createLaserGateBetween(curr, next, next.id * 1000 + 35, this.tier, this.rng)
+            createLaserGateBetween(curr, next, next.id * 1000 + 35, this.tier, this.rng, true)
           );
         } else if (this.tier === 4) {
           // Immediately place a Gravity Well in Round 5 so the player feels curved shots right away!
@@ -1268,6 +1294,16 @@ export class OrbitSnapEngine {
       const t = sw.age / sw.maxAge;
       const eased = 1 - Math.pow(1 - t, 3);
       sw.radius = lerp(6, sw.maxRadius, eased);
+    }
+  }
+
+  private updateWarpBeams(dt: number): void {
+    for (let i = this.warpBeams.length - 1; i >= 0; i--) {
+      const wb = this.warpBeams[i];
+      wb.age += dt;
+      if (wb.age >= wb.maxAge) {
+        this.warpBeams.splice(i, 1);
+      }
     }
   }
 

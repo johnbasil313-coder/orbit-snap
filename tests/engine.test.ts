@@ -7,7 +7,7 @@ import {
   getPaletteForScore,
 } from '../src/game/constants';
 import { OrbitSnapEngine } from '../src/game/engine';
-import { computePerfectLaunchAngle, getOrbitPosition } from '../src/game/math';
+import { computePerfectLaunchAngle, getLaserGateState, getOrbitPosition } from '../src/game/math';
 import type { GameEvent } from '../src/game/types';
 
 function createSeededRng(seed: number): () => number {
@@ -244,23 +244,29 @@ describe('OrbitSnapEngine simulation', () => {
     engine.onEvent((e) => events.push(e));
     engine.handleTap(); // title -> playing
 
-    // 1. Glitch ring spin flip
+    // 1. Glitch ring pre-flip warning chirp + spin flip
     const ring0 = engine.getCurrentRing();
     ring0.kind = 'glitch';
-    ring0.flipInterval = 0.2;
-    ring0.flipTimer = 0.05;
+    ring0.flipInterval = 1.8;
+    ring0.flipTimer = 0.46;
+    ring0.flipWarned = false;
     const origDir = ring0.direction;
-    engine.update(0.04);
-    engine.update(0.04);
+    engine.update(0.03); // drops to 0.43 -> emits glitchWarn
+    expect(ring0.flipWarned).toBe(true);
+    expect(events.some((e) => e.type === 'glitchWarn')).toBe(true);
+    expect(ring0.direction).toBe(origDir);
+    for (let i = 0; i < 12; i++) engine.update(0.04); // finishes countdown -> flips
     expect(ring0.direction).toBe(-origDir);
     expect(events.some((e) => e.type === 'glitchFlip')).toBe(true);
 
-    // 2. Warp ring Perfect Snap skips an extra ring (+2 index jump)
+    // 2. Warp ring Perfect Snap skips an extra ring, clears trail, and creates a warp beam
     const next = engine.getNextRing()!;
     next.kind = 'warp';
     aimAndLaunchPerfect(engine);
     stepUntilLandedOrDead(engine);
     expect(engine.currentRingIndex).toBe(2);
+    expect(engine.orb.trail.length).toBeLessThanOrEqual(1);
+    expect(engine.warpBeams.length).toBeGreaterThanOrEqual(1);
     expect(events.some((e) => e.type === 'warp')).toBe(true);
 
     // 3. Gravity Well curves flight velocity while preserving LAUNCH_SPEED
@@ -322,7 +328,17 @@ describe('OrbitSnapEngine simulation', () => {
     expect(a.selectSkin('solar')).toBe(true);
     expect(a.stats.selectedSkin).toBe('solar');
 
-    // Solar triggers Fever in 2 Perfect Snaps (instead of 3) + faster launch speed
+    // In Daily mode, physics stay strictly skin-neutral for fair competition
+    a.resetWorld('playing');
+    expect(a.getActivePerks().feverThreshold).toBe(FEVER_STREAK_THRESHOLD);
+    expect(a.getActivePerks().launchSpeedMult).toBe(1);
+    expect(a.selectSkin('prism')).toBe(true);
+    a.resetWorld('playing');
+    expect(a.feverShield).toBe(false);
+
+    // Switch back to Endless mode: Solar triggers Fever in 2 Perfects + faster shots
+    a.setMode('endless');
+    expect(a.selectSkin('solar')).toBe(true);
     a.resetWorld('playing');
     aimAndLaunchPerfect(a);
     expect(Math.hypot(a.orb.vx, a.orb.vy)).toBeCloseTo(LAUNCH_SPEED * 1.06, 1);
@@ -333,9 +349,24 @@ describe('OrbitSnapEngine simulation', () => {
     expect(a.streak).toBe(2);
     expect(a.feverActive).toBe(true);
 
-    // Prism starts each run with an active 1-hit Shield
+    // Prism in Endless mode starts each run with an active 1-hit Shield
     expect(a.selectSkin('prism')).toBe(true);
     a.resetWorld('playing');
     expect(a.feverShield).toBe(true);
+  });
+
+  it('spawns Round 4 injected Laser Gate in the open phase so players are never trapped', () => {
+    const engine = new OrbitSnapEngine({ rng: createSeededRng(101), persist: false });
+    engine.handleTap();
+    engine.score = 29;
+    engine.tier = 2;
+
+    // Cross 30 points -> Round 4 Laser Gate injected immediately in 'open' state
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    expect(engine.tier).toBeGreaterThanOrEqual(3);
+    expect(engine.laserGates.length).toBeGreaterThanOrEqual(1);
+    const injected = engine.laserGates[engine.laserGates.length - 1];
+    expect(getLaserGateState(injected)).toBe('open');
   });
 });

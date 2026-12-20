@@ -108,8 +108,9 @@ export class OrbitSnapRenderer {
     this.drawGravityWells(ctx, engine);
     this.drawLaserGates(ctx, engine);
 
-    // 6. Shockwaves (behind rings/orb for clean glow)
+    // 6. Shockwaves & Warp Hyperspace Beams (behind rings/orb for clean glow)
     this.drawShockwaves(ctx, engine);
+    this.drawWarpBeams(ctx, engine);
 
     // 6. Rings & Blockers
     const alignment = engine.getAimAlignment();
@@ -775,6 +776,37 @@ export class OrbitSnapRenderer {
       ctx.lineWidth = sw.lineWidth * life;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawWarpBeams(ctx: CanvasRenderingContext2D, engine: OrbitSnapEngine): void {
+    for (const wb of engine.warpBeams) {
+      const life = clamp(1 - wb.age / wb.maxAge, 0, 1);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+
+      // Outer emerald hyperspace glow beam
+      ctx.strokeStyle = wb.color;
+      ctx.shadowColor = wb.color;
+      ctx.shadowBlur = 22;
+      ctx.globalAlpha = life * 0.85;
+      ctx.lineWidth = Math.max(2, 16 * life);
+      ctx.beginPath();
+      ctx.moveTo(wb.x1, wb.y1);
+      ctx.lineTo(wb.x2, wb.y2);
+      ctx.stroke();
+
+      // Inner white-hot core filament
+      ctx.strokeStyle = '#ffffff';
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = life * 0.95;
+      ctx.lineWidth = Math.max(1, 4.5 * life);
+      ctx.beginPath();
+      ctx.moveTo(wb.x1, wb.y1);
+      ctx.lineTo(wb.x2, wb.y2);
       ctx.stroke();
       ctx.restore();
     }
