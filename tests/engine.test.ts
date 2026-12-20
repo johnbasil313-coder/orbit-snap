@@ -11,7 +11,7 @@ import {
   getMedalForScore,
   getPaletteForScore,
 } from '../src/game/constants';
-import { OrbitSnapEngine } from '../src/game/engine';
+import { OrbitSnapEngine, formatPaceLabel } from '../src/game/engine';
 import { computePerfectLaunchAngle, getLaserGateState, getOrbitPosition } from '../src/game/math';
 import { formatShareCard, formatShotGrid } from '../src/game/share';
 import type { GameEvent } from '../src/game/types';
@@ -682,5 +682,90 @@ describe('OrbitSnapEngine simulation', () => {
     const compactGrid = formatShotGrid(longHistory, 8, 24);
     expect(compactGrid).toContain('… (+12 more)');
     expect(compactGrid.endsWith('✨💥')).toBe(true);
+  });
+
+  it('records Best-Run Ghost ascent timelines for Endless & Daily, interpolates ghost position in real time, and reports AHEAD/BEHIND pace on snapshots', () => {
+    expect(formatPaceLabel(1.24)).toBe('+1.2s AHEAD');
+    expect(formatPaceLabel(-0.82)).toBe('-0.8s BEHIND');
+    expect(formatPaceLabel(-0.02)).toBe('+0.0s AHEAD');
+
+    const engine = new OrbitSnapEngine({ rng: createSeededRng(404), persist: false });
+    engine.handleTap(); // title -> playing
+    expect(engine.getGhostState()).toBeNull(); // no prior best ghost yet
+
+    // Run 1 (slower baseline): wait ~1.5s before snapping Ring 1, then ~1.5s before Ring 2
+    for (let i = 0; i < 30; i++) engine.update(0.05); // 1.5s
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    expect(engine.isNewBest).toBe(true);
+    expect(engine.stats.bestGhost.length).toBe(2);
+    expect(engine.stats.bestGhost[1].ringIndex).toBe(1);
+    expect(engine.stats.bestGhost[1].y).toBeLessThan(0);
+    expect(engine.stats.bestGhost[1].t).toBeGreaterThan(1.4);
+
+    for (let i = 0; i < 30; i++) engine.update(0.05); // another ~1.5s
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    expect(engine.stats.bestGhost.length).toBe(3);
+    const savedT1 = engine.stats.bestGhost[1].t;
+    const savedY1 = engine.stats.bestGhost[1].y;
+    const savedT2 = engine.stats.bestGhost[2].t;
+
+    // Run 2 (faster run -> AHEAD): reset world so activeGhostTimeline loads Run 1's bestGhost
+    engine.resetWorld('playing');
+    expect(engine.activeGhostTimeline.length).toBe(3);
+    expect(engine.getGhostState()).not.toBeNull();
+
+    // Advance to halfway to savedT1 and verify smooth upward interpolation
+    const halfSteps = Math.round((savedT1 * 0.5) / 0.05);
+    for (let i = 0; i < halfSteps; i++) engine.update(0.05);
+    const midGhost = engine.getGhostState()!;
+    expect(midGhost.finished).toBe(false);
+    expect(midGhost.y).toBeLessThan(0);
+    expect(midGhost.y).toBeGreaterThan(savedY1);
+
+    // Launch immediately (much faster than Run 1's ~1.5s wait) -> snapshot must report AHEAD
+    engine.resetWorld('playing');
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    const aheadSnap = engine.getSnapshot();
+    expect(aheadSnap.paceDelta).not.toBeNull();
+    expect(aheadSnap.paceDelta!).toBeGreaterThan(1.0);
+    expect(aheadSnap.paceLabel).toMatch(/^\+\d+\.\ds AHEAD$/);
+
+    // Run 3 (slower run -> BEHIND): wait longer than savedT1 before snapping Ring 1
+    // Restore Run 1's ghost explicitly to compare deterministically
+    engine.stats.bestGhost = [
+      { ringIndex: 0, x: 0, y: 0, t: 0 },
+      { ringIndex: 1, x: 32, y: savedY1, t: savedT1 },
+      { ringIndex: 2, x: -32, y: savedY1 * 2, t: savedT2 },
+    ];
+    engine.resetWorld('playing');
+    for (let i = 0; i < Math.ceil((savedT1 + 0.9) / 0.05); i++) {
+      engine.update(0.05);
+    }
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    const behindSnap = engine.getSnapshot();
+    expect(behindSnap.paceDelta).not.toBeNull();
+    expect(behindSnap.paceDelta!).toBeLessThan(-0.5);
+    expect(behindSnap.paceLabel).toMatch(/^-\d+\.\ds BEHIND$/);
+
+    // Past ghost's final keyframe time, getGhostState reports finished = true at peak altitude
+    for (let i = 0; i < Math.ceil((savedT2 + 1) / 0.05); i++) {
+      engine.update(0.05);
+    }
+    const endGhost = engine.getGhostState()!;
+    expect(endGhost.finished).toBe(true);
+    expect(endGhost.y).toBeCloseTo(savedY1 * 2, 1);
+
+    // Daily mode persists its own separate dailyBestGhost timeline
+    engine.setMode('daily');
+    engine.resetWorld('playing');
+    expect(engine.stats.dailyBestGhost.length).toBe(0);
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    expect(engine.stats.dailyBestGhost.length).toBe(2);
+    expect(engine.stats.dailyBestGhost[1].ringIndex).toBe(1);
   });
 });

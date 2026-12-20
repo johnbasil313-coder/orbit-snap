@@ -19,6 +19,7 @@ const hudShards = mustGet<HTMLSpanElement>('hud-shards');
 const hudTierPill = mustGet<HTMLDivElement>('hud-tier-pill');
 const hudTierText = mustGet<HTMLSpanElement>('hud-tier-text');
 const hudScore = mustGet<HTMLDivElement>('hud-score');
+const hudPacePill = mustGet<HTMLDivElement>('hud-pace-pill');
 const hudStreakPill = mustGet<HTMLDivElement>('hud-streak-pill');
 const hudStreakText = mustGet<HTMLSpanElement>('hud-streak-text');
 const aimHint = mustGet<HTMLDivElement>('aim-hint');
@@ -352,6 +353,16 @@ function syncUI(snap: GameSnapshot): void {
 
   hudScore.classList.toggle('hidden', snap.phase !== 'playing');
   hudScore.classList.toggle('fever', snap.feverActive);
+
+  // Live Ghost Racer pace split indicator
+  if (snap.phase === 'playing' && snap.paceDelta !== null && snap.paceLabel) {
+    hudPacePill.textContent = snap.paceLabel;
+    hudPacePill.classList.remove('hidden');
+    hudPacePill.classList.toggle('ahead', snap.paceDelta >= -0.05);
+    hudPacePill.classList.toggle('behind', snap.paceDelta < -0.05);
+  } else {
+    hudPacePill.classList.add('hidden');
+  }
 
   // Onboarding micro-hint on ring 0 only
   aimHint.classList.toggle('hidden', !(snap.phase === 'playing' && snap.score === 0));

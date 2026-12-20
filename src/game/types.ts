@@ -18,6 +18,20 @@ export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold' | 'prism';
 
 export type ShotOutcome = 'perfect' | 'snap' | 'turbo' | 'graze' | 'crash';
 
+export interface GhostPoint {
+  ringIndex: number;
+  x: number;
+  y: number;
+  t: number;
+}
+
+export interface GhostState {
+  x: number;
+  y: number;
+  ringIndex: number;
+  finished: boolean;
+}
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -239,6 +253,8 @@ export interface PersistentStats {
   totalRuns: number;
   totalPerfects: number;
   shards: number;
+  bestGhost: GhostPoint[];
+  dailyBestGhost: GhostPoint[];
   selectedSkin: OrbSkinId;
   ownedTrails: TrailStyleId[];
   selectedTrail: TrailStyleId;
@@ -270,6 +286,8 @@ export interface GameSnapshot {
   medal: MedalTier;
   failReason: FailReason | null;
   shotHistory: ShotOutcome[];
+  paceDelta: number | null;
+  paceLabel: string | null;
   paletteName: string;
   canRestart: boolean;
 }

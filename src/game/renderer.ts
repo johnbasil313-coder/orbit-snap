@@ -127,6 +127,9 @@ export class OrbitSnapRenderer {
     // 7. Bonus Energy Shards
     this.drawShards(ctx, engine);
 
+    // 7b. Best-Run Ghost Racer (translucent hologram ascending in real time)
+    this.drawBestGhost(ctx, engine);
+
     // 8. Orb, Trail & Tangent Sightline
     this.drawOrb(ctx, engine);
 
@@ -657,6 +660,70 @@ export class OrbitSnapRenderer {
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  private drawBestGhost(ctx: CanvasRenderingContext2D, engine: OrbitSnapEngine): void {
+    const ghost = engine.getGhostState();
+    if (!ghost) return;
+
+    const r = engine.orb.radius;
+    const pulse = 0.85 + 0.15 * Math.sin(engine.elapsed * 7);
+    const baseAlpha = ghost.finished ? 0.36 : 0.54;
+
+    ctx.save();
+    ctx.translate(ghost.x, ghost.y);
+
+    // Subtle rising ghost hologram echo rings beneath orb
+    for (let k = 1; k <= 3; k++) {
+      ctx.save();
+      ctx.globalAlpha = baseAlpha * (0.34 - k * 0.08);
+      ctx.strokeStyle = '#9bf6ff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, k * 11, Math.max(2, r * (0.9 - k * 0.18)), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Soft translucent holographic aura
+    const aura = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 2.5);
+    aura.addColorStop(0, `rgba(224, 251, 252, ${(baseAlpha * 0.85).toFixed(3)})`);
+    aura.addColorStop(0.45, `rgba(120, 238, 255, ${(baseAlpha * 0.45).toFixed(3)})`);
+    aura.addColorStop(1, 'rgba(120, 238, 255, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating dashed phantom halo
+    ctx.save();
+    ctx.rotate(-engine.elapsed * 2.4);
+    ctx.strokeStyle = '#9bf6ff';
+    ctx.globalAlpha = baseAlpha * pulse;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Translucent core orb
+    ctx.fillStyle = `rgba(224, 251, 252, ${(baseAlpha * 0.92).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle "BEST" label above the ghost orb
+    ctx.globalAlpha = Math.min(0.88, baseAlpha + 0.25);
+    ctx.fillStyle = '#bff6ff';
+    ctx.shadowColor = '#38f2ff';
+    ctx.shadowBlur = 8;
+    ctx.font = '800 8.5px "Inter", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('BEST', 0, -r - 8);
+
+    ctx.restore();
   }
 
   private drawOrb(ctx: CanvasRenderingContext2D, engine: OrbitSnapEngine): void {

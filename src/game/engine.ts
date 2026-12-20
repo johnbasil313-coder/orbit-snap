@@ -56,6 +56,8 @@ import type {
   GameMode,
   GamePhase,
   GameSnapshot,
+  GhostPoint,
+  GhostState,
   GravityWell,
   LaserGate,
   Orb,
@@ -77,6 +79,14 @@ export type EventListener = (event: GameEvent) => void;
 export interface EngineOptions {
   rng?: () => number;
   persist?: boolean;
+}
+
+export function formatPaceLabel(delta: number): string {
+  const rounded = Math.round(delta * 10) / 10;
+  if (rounded >= 0) {
+    return `+${Math.abs(rounded).toFixed(1)}s AHEAD`;
+  }
+  return `-${Math.abs(rounded).toFixed(1)}s BEHIND`;
 }
 
 export class OrbitSnapEngine {
@@ -105,6 +115,10 @@ export class OrbitSnapEngine {
   public runStartBestScore = 0;
   public failReason: FailReason | null = null;
   public shotHistory: ShotOutcome[] = [];
+  public runElapsed = 0;
+  public runGhostTimeline: GhostPoint[] = [];
+  public activeGhostTimeline: GhostPoint[] = [];
+  public paceDelta: number | null = null;
 
   public cameraY = 0;
   public targetCameraY = 0;
@@ -144,6 +158,8 @@ export class OrbitSnapEngine {
           totalRuns: 0,
           totalPerfects: 0,
           shards: 0,
+          bestGhost: [],
+          dailyBestGhost: [],
           selectedSkin: 'pulse',
           ownedTrails: ['ribbon'],
           selectedTrail: 'ribbon',
@@ -195,6 +211,8 @@ export class OrbitSnapEngine {
       medal: getMedalForScore(this.score),
       failReason: this.failReason,
       shotHistory: [...this.shotHistory],
+      paceDelta: this.paceDelta,
+      paceLabel: this.paceDelta !== null ? formatPaceLabel(this.paceDelta) : null,
       paletteName: this.palette.name,
       canRestart: this.phase === 'gameover' && this.gameOverTimer >= GAMEOVER_LOCKOUT_SECONDS,
     };
@@ -291,6 +309,7 @@ export class OrbitSnapEngine {
     if (this.stats.dailyDate !== today) {
       this.stats.dailyDate = today;
       this.stats.dailyBestScore = 0;
+      this.stats.dailyBestGhost = [];
       if (this.persist) saveStats(this.stats);
     }
 
@@ -323,6 +342,11 @@ export class OrbitSnapEngine {
     this.runStartBestScore = this.getActiveBestScore();
     this.failReason = null;
     this.shotHistory = [];
+    this.runElapsed = 0;
+    this.runGhostTimeline = [{ ringIndex: 0, x: 0, y: 0, t: 0 }];
+    const savedGhost = this.mode === 'daily' ? this.stats.dailyBestGhost : this.stats.bestGhost;
+    this.activeGhostTimeline = savedGhost.map((pt) => ({ ...pt }));
+    this.paceDelta = null;
     this.shakeTime = 0;
     this.shakeMagnitude = 0;
     this.hitStopTimer = 0;
@@ -537,6 +561,8 @@ export class OrbitSnapEngine {
       ) {
         this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
       }
+    } else if (this.phase === 'playing' && this.orb.alive) {
+      this.runElapsed += dt;
     }
 
     this.updateRings(simDt);
@@ -1021,6 +1047,15 @@ export class OrbitSnapEngine {
     this.currentRingIndex = finalIndex;
     this.targetCameraY = ring.y;
 
+    // Record ascent timeline keyframe & compute live pace delta vs Best Ghost
+    this.runGhostTimeline.push({
+      ringIndex: ring.index,
+      x: Math.round(ring.x * 10) / 10,
+      y: Math.round(ring.y * 10) / 10,
+      t: Math.round(this.runElapsed * 1000) / 1000,
+    });
+    this.paceDelta = this.computePaceDelta(ring.index, this.runElapsed);
+
     const finalSnapX = triggerWarp ? ring.x : snapX;
     const finalSnapY = triggerWarp ? ring.y : snapY;
     const dx = finalSnapX - ring.x;
@@ -1252,8 +1287,10 @@ export class OrbitSnapEngine {
     if (this.score > activeBest) {
       if (this.mode === 'daily') {
         this.stats.dailyBestScore = this.score;
+        this.stats.dailyBestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
       } else {
         this.stats.bestScore = this.score;
+        this.stats.bestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
       }
       this.isNewBest = true;
       if (this.persist) saveStats(this.stats);
@@ -1336,9 +1373,79 @@ export class OrbitSnapEngine {
       maxAge: 0.45,
     });
 
+    if (this.isNewBest) {
+      if (this.mode === 'daily') {
+        this.stats.dailyBestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
+      } else {
+        this.stats.bestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
+      }
+    }
     if (this.persist) saveStats(this.stats);
     this.emit({ type: 'crash', score: this.score, snapshot: this.getSnapshot() });
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+  }
+
+  /** Interpolates the persisted Best-Run Ghost position at the current run elapsed time */
+  public getGhostState(): GhostState | null {
+    const timeline = this.activeGhostTimeline;
+    if (timeline.length < 2 || this.phase === 'title') return null;
+
+    const t = this.runElapsed;
+    const first = timeline[0];
+    if (t <= first.t) {
+      return { x: first.x, y: first.y, ringIndex: first.ringIndex, finished: false };
+    }
+
+    const last = timeline[timeline.length - 1];
+    if (t >= last.t) {
+      return { x: last.x, y: last.y, ringIndex: last.ringIndex, finished: true };
+    }
+
+    for (let i = 0; i < timeline.length - 1; i++) {
+      const a = timeline[i];
+      const b = timeline[i + 1];
+      if (t >= a.t && t <= b.t) {
+        const span = Math.max(1e-4, b.t - a.t);
+        const u = clamp((t - a.t) / span, 0, 1);
+        const smooth = u * u * (3 - 2 * u);
+        return {
+          x: lerp(a.x, b.x, smooth),
+          y: lerp(a.y, b.y, smooth),
+          ringIndex: u < 0.5 ? a.ringIndex : b.ringIndex,
+          finished: false,
+        };
+      }
+    }
+
+    return { x: last.x, y: last.y, ringIndex: last.ringIndex, finished: true };
+  }
+
+  /** Computes signed pace split (+ahead / -behind in seconds) vs Best-Run Ghost at ringIndex */
+  private computePaceDelta(ringIndex: number, elapsed: number): number | null {
+    const timeline = this.activeGhostTimeline;
+    if (timeline.length < 2 || ringIndex <= 0) return null;
+
+    const last = timeline[timeline.length - 1];
+    if (ringIndex > last.ringIndex) {
+      const avgPerRing = Math.max(0.4, last.t / Math.max(1, last.ringIndex));
+      const projectedGhostTime = last.t + (ringIndex - last.ringIndex) * avgPerRing;
+      return Math.max(0.1, projectedGhostTime - elapsed);
+    }
+
+    for (let i = 0; i < timeline.length; i++) {
+      const curr = timeline[i];
+      if (curr.ringIndex === ringIndex) {
+        return curr.t - elapsed;
+      }
+      if (curr.ringIndex > ringIndex && i > 0) {
+        const prev = timeline[i - 1];
+        const frac = (ringIndex - prev.ringIndex) / Math.max(1, curr.ringIndex - prev.ringIndex);
+        const ghostTime = lerp(prev.t, curr.t, frac);
+        return ghostTime - elapsed;
+      }
+    }
+
+    return null;
   }
 
   private triggerShake(duration: number, magnitude: number): void {

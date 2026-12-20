@@ -1,5 +1,5 @@
 import { getTodayDateString } from './constants';
-import type { AudioThemeId, OrbSkinId, PersistentStats, TrailStyleId } from './types';
+import type { AudioThemeId, GhostPoint, OrbSkinId, PersistentStats, TrailStyleId } from './types';
 
 const LEGACY_STORAGE_KEY = 'orbit_snap_stats_v1';
 const STORAGE_KEY = 'orbit_snap_stats_v2';
@@ -17,6 +17,8 @@ function makeDefaultStats(): PersistentStats {
     totalRuns: 0,
     totalPerfects: 0,
     shards: 0,
+    bestGhost: [],
+    dailyBestGhost: [],
     selectedSkin: 'pulse',
     ownedTrails: ['ribbon'],
     selectedTrail: 'ribbon',
@@ -25,6 +27,33 @@ function makeDefaultStats(): PersistentStats {
     muted: false,
     musicMuted: false,
   };
+}
+
+function sanitizeGhostTimeline(raw: unknown): GhostPoint[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: GhostPoint[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const pt = item as Partial<GhostPoint>;
+    if (
+      typeof pt.ringIndex === 'number' &&
+      Number.isFinite(pt.ringIndex) &&
+      typeof pt.y === 'number' &&
+      Number.isFinite(pt.y) &&
+      typeof pt.t === 'number' &&
+      Number.isFinite(pt.t) &&
+      pt.t >= 0
+    ) {
+      cleaned.push({
+        ringIndex: Math.max(0, Math.floor(pt.ringIndex)),
+        x: typeof pt.x === 'number' && Number.isFinite(pt.x) ? pt.x : 0,
+        y: pt.y,
+        t: pt.t,
+      });
+    }
+    if (cleaned.length >= 400) break;
+  }
+  return cleaned;
 }
 
 function sanitizeStats(
@@ -71,6 +100,8 @@ function sanitizeStats(
         ? parsed.totalPerfects
         : 0,
     shards: typeof parsed.shards === 'number' && parsed.shards >= 0 ? Math.floor(parsed.shards) : 0,
+    bestGhost: sanitizeGhostTimeline(parsed.bestGhost),
+    dailyBestGhost: sameDay ? sanitizeGhostTimeline(parsed.dailyBestGhost) : [],
     selectedSkin: skin,
     ownedTrails,
     selectedTrail,
