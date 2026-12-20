@@ -65,6 +65,7 @@ import type {
   PersistentStats,
   Ring,
   Shockwave,
+  ShotOutcome,
   SkinPerks,
   Star,
   TrailStyleId,
@@ -103,6 +104,7 @@ export class OrbitSnapEngine {
   public isNewBest = false;
   public runStartBestScore = 0;
   public failReason: FailReason | null = null;
+  public shotHistory: ShotOutcome[] = [];
 
   public cameraY = 0;
   public targetCameraY = 0;
@@ -192,6 +194,7 @@ export class OrbitSnapEngine {
       feverShield: this.feverShield,
       medal: getMedalForScore(this.score),
       failReason: this.failReason,
+      shotHistory: [...this.shotHistory],
       paletteName: this.palette.name,
       canRestart: this.phase === 'gameover' && this.gameOverTimer >= GAMEOVER_LOCKOUT_SECONDS,
     };
@@ -319,6 +322,7 @@ export class OrbitSnapEngine {
     this.isNewBest = false;
     this.runStartBestScore = this.getActiveBestScore();
     this.failReason = null;
+    this.shotHistory = [];
     this.shakeTime = 0;
     this.shakeMagnitude = 0;
     this.hitStopTimer = 0;
@@ -701,6 +705,7 @@ export class OrbitSnapEngine {
   private awardGraze(obstacleId: number, x: number, y: number, label: string): void {
     if (this.orb.grazedIds.has(obstacleId)) return;
     this.orb.grazedIds.add(obstacleId);
+    this.shotHistory.push('graze');
     const base = 2 + this.getActivePerks().grazePointBonus;
     const bonus = this.feverActive ? base * 2 : base;
     this.addScore(bonus);
@@ -1056,6 +1061,9 @@ export class OrbitSnapEngine {
     const wasFever = this.feverActive;
     let gained: number;
 
+    // Record compact per-shot outcome for the Game Over strip & Wordle-style share card
+    this.shotHistory.push(triggerWarp || wasTurbo ? 'turbo' : isPerfect ? 'perfect' : 'snap');
+
     if (isPerfect) {
       this.streak += wasTurbo ? 2 : 1;
       this.maxRunStreak = Math.max(this.maxRunStreak, this.streak);
@@ -1298,6 +1306,7 @@ export class OrbitSnapEngine {
     this.orb.alive = false;
     this.phase = 'gameover';
     this.failReason = reason;
+    this.shotHistory.push('crash');
     this.gameOverTimer = 0;
     this.hitStopTimer = HITSTOP_CRASH_SECONDS;
     this.bulletTimeTimer = 0;

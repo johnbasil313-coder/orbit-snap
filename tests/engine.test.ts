@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BASE_NEUTRAL_PERKS,
   BULLET_TIME_DURATION,
   BULLET_TIME_SCALE,
   BULLET_TIME_ZOOM,
@@ -12,6 +13,7 @@ import {
 } from '../src/game/constants';
 import { OrbitSnapEngine } from '../src/game/engine';
 import { computePerfectLaunchAngle, getLaserGateState, getOrbitPosition } from '../src/game/math';
+import { formatShareCard, formatShotGrid } from '../src/game/share';
 import type { GameEvent } from '../src/game/types';
 
 function createSeededRng(seed: number): () => number {
@@ -602,5 +604,83 @@ describe('OrbitSnapEngine simulation', () => {
     }
     expect(wellGrazed).toBe(true);
     expect(wellEngine.timeScale).toBeCloseTo(BULLET_TIME_SCALE, 5);
+  });
+
+  it('records per-shot history, formats Wordle-style Daily share cards, and normalizes all skin physics in Daily mode', () => {
+    const engine = new OrbitSnapEngine({ rng: createSeededRng(303), persist: false });
+    engine.stats.bestScore = 60;
+    engine.stats.bestStreak = 6;
+    engine.stats.ownedTrails.push('lightning');
+    engine.stats.selectedTrail = 'lightning';
+    engine.setMode('daily');
+
+    // Every skin must keep visual identity + trail while normalizing physics to BASE_NEUTRAL_PERKS in Daily mode
+    for (const skinId of ['pulse', 'solar', 'ghost', 'prism'] as const) {
+      expect(engine.selectSkin(skinId)).toBe(true);
+      engine.resetWorld('playing');
+      expect(engine.stats.selectedSkin).toBe(skinId);
+      expect(engine.stats.selectedTrail).toBe('lightning');
+      expect(engine.getActivePerks()).toEqual(BASE_NEUTRAL_PERKS);
+      expect(engine.feverShield).toBe(false);
+    }
+
+    // Shot 1: Perfect Snap -> 🟣
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    engine.update(0.04);
+
+    // Shot 2: Turbo ring Perfect Snap -> ⚡
+    engine.getNextRing()!.kind = 'turbo';
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    engine.update(0.04);
+
+    // Shot 3: Deliberate off-center regular Snap -> 🔵
+    const curr = engine.getCurrentRing();
+    const next = engine.getNextRing()!;
+    next.driftAmp = 0;
+    next.blockers = [];
+    next.kind = 'normal';
+    const perfectAngle = computePerfectLaunchAngle(
+      curr.x,
+      curr.y,
+      curr.radius,
+      curr.direction,
+      next.x,
+      next.y
+    )!;
+    // Offset slightly so the ray misses the perfect core but still lands cleanly inside the capture ring
+    engine.orb.angle = perfectAngle + 0.14;
+    const pos = getOrbitPosition(curr.x, curr.y, curr.radius, engine.orb.angle);
+    engine.orb.x = pos.x;
+    engine.orb.y = pos.y;
+    engine.handleTap();
+    stepUntilLandedOrDead(engine);
+
+    // Shot 4: Crash out of bounds (point tangent strictly downward +y) -> 💥
+    const crashRing = engine.getCurrentRing();
+    engine.orb.angle = crashRing.direction === 1 ? 0 : Math.PI;
+    engine.handleTap();
+    stepUntilLandedOrDead(engine, 180);
+
+    const snap = engine.getSnapshot();
+    expect(snap.phase).toBe('gameover');
+    expect(snap.shotHistory).toEqual(['perfect', 'turbo', 'snap', 'crash']);
+
+    const card = formatShareCard(snap);
+    expect(card).toContain(`Orbit Snap Daily ${snap.dailyDate}`);
+    expect(card).toContain(`Score: ${snap.score}`);
+    expect(card).toContain(`Round ${snap.tier + 1}`);
+    expect(card).toContain('🟣⚡🔵💥');
+
+    // Marathon run grid wraps and summarizes cleanly while preserving opening and final crash
+    const longHistory = [
+      ...Array.from({ length: 34 }, () => 'perfect' as const),
+      'graze' as const,
+      'crash' as const,
+    ];
+    const compactGrid = formatShotGrid(longHistory, 8, 24);
+    expect(compactGrid).toContain('… (+12 more)');
+    expect(compactGrid.endsWith('✨💥')).toBe(true);
   });
 });

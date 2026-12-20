@@ -3,6 +3,7 @@ import { SoundEngine } from './game/audio';
 import { ORB_SKINS, SHOP_AUDIO_THEMES, SHOP_TRAILS } from './game/constants';
 import { OrbitSnapEngine } from './game/engine';
 import { OrbitSnapRenderer } from './game/renderer';
+import { formatShareCard, formatShotGrid } from './game/share';
 import type { FailReason, GameSnapshot, MedalTier } from './game/types';
 
 function mustGet<T extends HTMLElement>(id: string): T {
@@ -59,6 +60,10 @@ const finalBestEl = mustGet<HTMLSpanElement>('final-best');
 const finalStreakEl = mustGet<HTMLSpanElement>('final-streak');
 const finalShardsEl = mustGet<HTMLSpanElement>('final-shards');
 const finalRunShardsEl = mustGet<HTMLSpanElement>('final-run-shards');
+const shotStripWrap = mustGet<HTMLDivElement>('shot-strip-wrap');
+const shotStripLabel = mustGet<HTMLSpanElement>('shot-strip-label');
+const shotStripCount = mustGet<HTMLSpanElement>('shot-strip-count');
+const shotStripEl = mustGet<HTMLDivElement>('shot-strip');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
@@ -424,6 +429,18 @@ function syncUI(snap: GameSnapshot): void {
     } else {
       medalRow.classList.add('hidden');
     }
+
+    if (snap.shotHistory.length > 0) {
+      shotStripWrap.classList.remove('hidden');
+      shotStripLabel.textContent =
+        snap.mode === 'daily' ? `DAILY ${snap.dailyDate}` : 'RUN LOG';
+      shotStripLabel.classList.toggle('daily', snap.mode === 'daily');
+      const total = snap.shotHistory.length;
+      shotStripCount.textContent = `${total} ${total === 1 ? 'EVENT' : 'EVENTS'}`;
+      shotStripEl.textContent = formatShotGrid(snap.shotHistory, 10, 20);
+    } else {
+      shotStripWrap.classList.add('hidden');
+    }
   } else {
     shareToast.classList.add('hidden');
   }
@@ -566,19 +583,18 @@ shareBtn.addEventListener('pointerdown', (e) => {
 shareBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const snap = engine.getSnapshot();
-  const medalText = snap.medal !== 'none' ? ` (${MEDAL_LABELS[snap.medal]})` : '';
-  const modePrefix = snap.mode === 'daily' ? `DAILY ${snap.dailyDate} ` : '';
-  const activeBest = snap.mode === 'daily' ? snap.dailyBestScore : snap.bestScore;
-  const text = `I scored ${snap.score}${medalText} in ORBIT SNAP ${modePrefix}(Round ${snap.tier + 1})! Best: ${activeBest} | Max Streak: ${snap.maxRunStreak}`;
+  const text = formatShareCard(snap);
+  const title =
+    snap.mode === 'daily' ? `Orbit Snap Daily ${snap.dailyDate}` : 'Orbit Snap';
 
   try {
     if (navigator.share) {
-      await navigator.share({ title: 'Orbit Snap', text, url: window.location.href });
+      await navigator.share({ title, text, url: window.location.href });
       return;
     }
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(text);
-      shareToast.textContent = 'Score copied to clipboard!';
+      shareToast.textContent = 'Share card copied!';
       shareToast.classList.remove('hidden');
       window.setTimeout(() => shareToast.classList.add('hidden'), 2000);
     }

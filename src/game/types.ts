@@ -16,6 +16,8 @@ export type FailReason = 'missed' | 'blocker' | 'decay' | 'laser' | 'gravity';
 
 export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold' | 'prism';
 
+export type ShotOutcome = 'perfect' | 'snap' | 'turbo' | 'graze' | 'crash';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -267,6 +269,7 @@ export interface GameSnapshot {
   feverShield: boolean;
   medal: MedalTier;
   failReason: FailReason | null;
+  shotHistory: ShotOutcome[];
   paletteName: string;
   canRestart: boolean;
 }
