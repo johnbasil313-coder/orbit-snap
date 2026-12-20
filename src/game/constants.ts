@@ -1,4 +1,14 @@
-import type { MedalTier, OrbSkinDef, OrbSkinId, Palette, SkinPerks } from './types';
+import type {
+  AudioThemeId,
+  MedalTier,
+  OrbSkinDef,
+  OrbSkinId,
+  Palette,
+  ShopAudioDef,
+  ShopTrailDef,
+  SkinPerks,
+  TrailStyleId,
+} from './types';
 
 /** Logical playfield horizontal span; rings spawn cleanly inside this corridor */
 export const WORLD_WIDTH = 420;
@@ -204,6 +214,71 @@ export const ORB_SKINS: readonly OrbSkinDef[] = [
 
 export function getSkinDef(id: OrbSkinId): OrbSkinDef {
   return ORB_SKINS.find((s) => s.id === id) ?? ORB_SKINS[0];
+}
+
+/** Shard-purchasable cosmetic orb trails */
+export const SHOP_TRAILS: readonly ShopTrailDef[] = [
+  {
+    id: 'ribbon',
+    name: 'NEON RIBBON',
+    desc: 'Classic smooth glowing comet wake',
+    cost: 0,
+    accent: '#38f2ff',
+  },
+  {
+    id: 'lightning',
+    name: 'LIGHTNING ARC',
+    desc: 'Crackling high-voltage electric bolts',
+    cost: 8,
+    accent: '#7ce8ff',
+  },
+  {
+    id: 'starburst',
+    name: 'STARBURST',
+    desc: 'Twinkling neon diamond star trail',
+    cost: 12,
+    accent: '#ffe156',
+  },
+  {
+    id: 'matrix',
+    name: 'MATRIX RAIN',
+    desc: 'Cascading digital code droplets',
+    cost: 18,
+    accent: '#2dff9b',
+  },
+];
+
+/** Shard-purchasable Web Audio synth soundtracks */
+export const SHOP_AUDIO_THEMES: readonly ShopAudioDef[] = [
+  {
+    id: 'synthwave',
+    name: 'SYNTHWAVE',
+    desc: 'Driving neon bass, arps & retro drums',
+    cost: 0,
+    accent: '#ff3ef2',
+  },
+  {
+    id: 'chiptune',
+    name: 'CHIPTUNE 8-BIT',
+    desc: 'Energetic retro square-wave arcade chiptune',
+    cost: 10,
+    accent: '#ffb830',
+  },
+  {
+    id: 'deepspace',
+    name: 'DEEP SPACE',
+    desc: 'Hypnotic cosmic pads & crystalline bells',
+    cost: 15,
+    accent: '#a86bff',
+  },
+];
+
+export function getTrailDef(id: TrailStyleId): ShopTrailDef {
+  return SHOP_TRAILS.find((t) => t.id === id) ?? SHOP_TRAILS[0];
+}
+
+export function getAudioThemeDef(id: AudioThemeId): ShopAudioDef {
+  return SHOP_AUDIO_THEMES.find((a) => a.id === id) ?? SHOP_AUDIO_THEMES[0];
 }
 
 export function getTierForScore(score: number): number {

@@ -657,41 +657,9 @@ export class OrbitSnapRenderer {
           ? prismColor
           : skin.coreColor;
 
-    // 1. Comet trail (additive glow + skin styles)
+    // 1. Comet trail (additive glow + skin & shop trail styles)
     if (orb.trail.length > 1) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.lineCap = 'round';
-      for (let i = 1; i < orb.trail.length; i++) {
-        const prev = orb.trail[i - 1];
-        const curr = orb.trail[i];
-        const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
-        const segColor = curr.fever
-          ? FEVER_GLOW
-          : skin.id === 'prism'
-            ? `hsl(${Math.floor(curr.hue ?? 180)}, 95%, 62%)`
-            : skin.id === 'pulse'
-              ? orbColor
-              : skin.trailColor;
-
-        if (skin.id === 'ghost' && i % 3 === 0) {
-          ctx.strokeStyle = segColor;
-          ctx.globalAlpha = life * 0.42;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(curr.x, curr.y, Math.max(2, orb.radius * 0.85 * life), 0, Math.PI * 2);
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = segColor;
-          ctx.globalAlpha = life * 0.54;
-          ctx.lineWidth = Math.max(1.5, orb.radius * 1.55 * life);
-          ctx.beginPath();
-          ctx.moveTo(prev.x, prev.y);
-          ctx.lineTo(curr.x, curr.y);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
+      this.drawOrbTrail(ctx, engine, skin.id, orbColor);
     }
 
     if (!orb.alive) return;
@@ -764,6 +732,167 @@ export class OrbitSnapRenderer {
     ctx.beginPath();
     ctx.arc(orb.x, orb.y, orb.radius * 0.78, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  private drawOrbTrail(
+    ctx: CanvasRenderingContext2D,
+    engine: OrbitSnapEngine,
+    skinId: string,
+    orbColor: string
+  ): void {
+    const orb = engine.orb;
+    const skin = getSkinDef(engine.stats.selectedSkin);
+    const trailStyle = engine.stats.selectedTrail;
+
+    const colorAt = (pt: (typeof orb.trail)[number]): string =>
+      pt.fever
+        ? FEVER_GLOW
+        : skinId === 'prism'
+          ? `hsl(${Math.floor(pt.hue ?? 180)}, 95%, 62%)`
+          : skinId === 'pulse'
+            ? orbColor
+            : skin.trailColor;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (trailStyle === 'lightning') {
+      // Crackling electric bolt polyline with white-hot core
+      const pts: { x: number; y: number; life: number; color: string }[] = [];
+      for (let i = 0; i < orb.trail.length; i++) {
+        const curr = orb.trail[i];
+        const prev = orb.trail[Math.max(0, i - 1)];
+        const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
+        const dx = curr.x - prev.x;
+        const dy = curr.y - prev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const jitter =
+          i === orb.trail.length - 1
+            ? 0
+            : Math.sin(i * 17.3 + engine.elapsed * 46) * 7.5 * (1 - life * 0.35);
+        pts.push({
+          x: curr.x + nx * jitter,
+          y: curr.y + ny * jitter,
+          life,
+          color: curr.fever ? FEVER_COLOR : '#7ce8ff',
+        });
+      }
+
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        ctx.strokeStyle = b.color;
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = 10;
+        ctx.globalAlpha = b.life * 0.72;
+        ctx.lineWidth = Math.max(1.4, 4.8 * b.life);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = b.life * 0.9;
+        ctx.lineWidth = Math.max(0.8, 1.7 * b.life);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (trailStyle === 'starburst') {
+      // Twinkling 4-point neon stars sparkling along flight path
+      for (let i = 1; i < orb.trail.length; i += 2) {
+        const curr = orb.trail[i];
+        const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
+        const starColor = curr.fever ? FEVER_COLOR : i % 4 === 0 ? '#ffffff' : colorAt(curr);
+        const r = Math.max(2.2, orb.radius * 1.15 * life);
+        const rot = engine.elapsed * 3.5 + i * 0.7;
+
+        ctx.save();
+        ctx.translate(curr.x, curr.y);
+        ctx.rotate(rot);
+        ctx.globalAlpha = life * 0.85;
+        ctx.fillStyle = starColor;
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const rad = k % 2 === 0 ? r : r * 0.28;
+          const ang = (k * Math.PI) / 4;
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (trailStyle === 'matrix') {
+      // Cascading neon digital droplets drifting gently downward behind the orb
+      const glyphs = '01ﾊﾐﾋｰｳｼﾅﾓ';
+      ctx.font = '700 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < orb.trail.length; i += 2) {
+        const curr = orb.trail[i];
+        const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
+        const dropY = curr.y + curr.age * 42;
+        const dropColor = curr.fever ? FEVER_COLOR : '#2dff9b';
+        const ch = glyphs[(i + Math.floor(engine.elapsed * 14)) % glyphs.length];
+
+        ctx.strokeStyle = dropColor;
+        ctx.globalAlpha = life * 0.35;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(curr.x, curr.y);
+        ctx.lineTo(curr.x, dropY);
+        ctx.stroke();
+
+        ctx.fillStyle = life > 0.7 ? '#d8ffe9' : dropColor;
+        ctx.globalAlpha = life * 0.9;
+        ctx.fillText(ch, curr.x, dropY);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Default 'ribbon' trail (with Ghost skin hollow phase rings)
+    for (let i = 1; i < orb.trail.length; i++) {
+      const prev = orb.trail[i - 1];
+      const curr = orb.trail[i];
+      const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
+      const segColor = colorAt(curr);
+
+      if (skinId === 'ghost' && i % 3 === 0) {
+        ctx.strokeStyle = segColor;
+        ctx.globalAlpha = life * 0.42;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(curr.x, curr.y, Math.max(2, orb.radius * 0.85 * life), 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = segColor;
+        ctx.globalAlpha = life * 0.54;
+        ctx.lineWidth = Math.max(1.5, orb.radius * 1.55 * life);
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(curr.x, curr.y);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   }
 

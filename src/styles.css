@@ -137,6 +137,21 @@ body {
   color: var(--gold);
 }
 
+.shard-pill {
+  border-color: rgba(255, 225, 86, 0.34);
+  color: #fff2a6;
+  transition: transform 0.14s ease;
+}
+
+.shard-pill.pop {
+  transform: scale(1.16);
+}
+
+.shard-gem {
+  color: var(--gold);
+  text-shadow: 0 0 10px rgba(255, 225, 86, 0.65);
+}
+
 .streak-pill {
   background: rgba(255, 62, 242, 0.2);
   border-color: rgba(255, 62, 242, 0.55);
@@ -283,17 +298,48 @@ body {
   color: var(--gold);
 }
 
+.title-controls-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 .mode-switch {
   pointer-events: auto;
   display: inline-flex;
   gap: 4px;
-  margin-top: 14px;
   padding: 4px;
   border-radius: 999px;
   background: rgba(10, 16, 38, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+.shop-open-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 225, 86, 0.5);
+  background: rgba(255, 225, 86, 0.14);
+  color: #fff4b8;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 0 18px rgba(255, 225, 86, 0.2);
+  transition: transform 0.12s ease, background 0.16s ease;
+}
+
+.shop-open-btn:active {
+  transform: scale(0.95);
 }
 
 .mode-btn {
@@ -514,32 +560,48 @@ body {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
   margin-bottom: 18px;
 }
 
 .stat-box {
-  padding: 10px 12px;
+  padding: 10px 8px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  gap: 2px;
+}
+
+.shard-stat-box {
+  border-color: rgba(255, 225, 86, 0.22);
+  background: rgba(255, 225, 86, 0.06);
 }
 
 .stat-label {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--muted);
 }
 
 .stat-value {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+}
+
+.shard-val {
+  color: var(--gold);
+}
+
+.stat-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--cyan);
 }
 
 .card-actions {
@@ -595,6 +657,203 @@ body {
   margin: 10px 0 0;
   font-size: 12px;
   color: var(--cyan);
+}
+
+/* Compact Neon Shop Modal */
+.shop-overlay {
+  z-index: 30;
+  justify-content: center;
+  pointer-events: auto;
+  background: rgba(3, 5, 16, 0.68);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  padding: 20px 16px;
+  animation: fadeIn 0.18s ease-out;
+}
+
+.shop-modal {
+  width: min(370px, 94vw);
+  max-height: min(82dvh, 620px);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 18px 16px;
+  border-radius: 24px;
+  background: rgba(9, 14, 34, 0.94);
+  border: 1px solid rgba(120, 210, 255, 0.28);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 42px rgba(56, 242, 255, 0.14);
+  animation: cardPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.shop-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shop-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  background: linear-gradient(90deg, var(--cyan), var(--gold));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.shop-close-btn {
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.shop-toast {
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(56, 242, 255, 0.12);
+  border: 1px solid rgba(56, 242, 255, 0.35);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cyan);
+  text-align: center;
+}
+
+.shop-toast.warn {
+  background: rgba(255, 184, 48, 0.12);
+  border-color: rgba(255, 184, 48, 0.45);
+  color: var(--gold);
+}
+
+.shop-scroll {
+  overflow-y: auto;
+  touch-action: pan-y;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 2px;
+}
+
+.shop-section-title {
+  margin: 0 0 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+}
+
+.shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.shop-item.equipped {
+  border-color: rgba(56, 242, 255, 0.5);
+  background: rgba(56, 242, 255, 0.08);
+}
+
+.shop-item-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.shop-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.shop-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shop-item-name {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
+.shop-item-desc {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.shop-action-btn {
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.shop-action-btn:active {
+  transform: scale(0.94);
+}
+
+.shop-action-btn.equipped {
+  border-color: rgba(56, 242, 255, 0.65);
+  background: rgba(56, 242, 255, 0.18);
+  color: var(--cyan);
+}
+
+.shop-action-btn.buy {
+  border-color: rgba(255, 225, 86, 0.65);
+  background: rgba(255, 225, 86, 0.18);
+  color: var(--gold);
+}
+
+.shop-action-btn.unaffordable {
+  opacity: 0.55;
+}
+
+.shop-footnote {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+}
+
+.shop-footnote strong {
+  color: var(--gold);
 }
 
 @keyframes pulseCta {

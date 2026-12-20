@@ -220,7 +220,7 @@ export function getDifficultyForIndex(index: number, score = 0): DifficultyParam
 
   const tier = getTierForScore(score);
   const withinTier = clamp((score % 10) / 9, 0, 1);
-  const shardChance = index >= 3 ? 0.42 : 0;
+  const shardChance = index >= 2 ? 0.46 : 0;
 
   // Round 1 (0-9 pts): Static Orbits & clean onboarding
   if (tier === 0) {

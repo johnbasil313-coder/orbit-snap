@@ -1,6 +1,6 @@
 import './styles.css';
 import { SoundEngine } from './game/audio';
-import { ORB_SKINS } from './game/constants';
+import { ORB_SKINS, SHOP_AUDIO_THEMES, SHOP_TRAILS } from './game/constants';
 import { OrbitSnapEngine } from './game/engine';
 import { OrbitSnapRenderer } from './game/renderer';
 import type { FailReason, GameSnapshot, MedalTier } from './game/types';
@@ -13,6 +13,8 @@ function mustGet<T extends HTMLElement>(id: string): T {
 
 const canvas = mustGet<HTMLCanvasElement>('game-canvas');
 const hudBest = mustGet<HTMLSpanElement>('hud-best');
+const hudShardPill = mustGet<HTMLDivElement>('hud-shard-pill');
+const hudShards = mustGet<HTMLSpanElement>('hud-shards');
 const hudTierPill = mustGet<HTMLDivElement>('hud-tier-pill');
 const hudTierText = mustGet<HTMLSpanElement>('hud-tier-text');
 const hudScore = mustGet<HTMLDivElement>('hud-score');
@@ -35,8 +37,16 @@ const titleBestLabel = mustGet<HTMLSpanElement>('title-best-label');
 const titleBestValue = mustGet<HTMLElement>('title-best-value');
 const modeEndlessBtn = mustGet<HTMLButtonElement>('mode-endless-btn');
 const modeDailyBtn = mustGet<HTMLButtonElement>('mode-daily-btn');
+const shopOpenBtn = mustGet<HTMLButtonElement>('shop-open-btn');
 const skinBar = mustGet<HTMLDivElement>('skin-bar');
 const skinHint = mustGet<HTMLParagraphElement>('skin-hint');
+
+const shopOverlay = mustGet<HTMLElement>('shop-overlay');
+const shopCloseBtn = mustGet<HTMLButtonElement>('shop-close-btn');
+const shopShardsEl = mustGet<HTMLSpanElement>('shop-shards');
+const shopToast = mustGet<HTMLParagraphElement>('shop-toast');
+const shopTrailsList = mustGet<HTMLDivElement>('shop-trails-list');
+const shopAudioList = mustGet<HTMLDivElement>('shop-audio-list');
 
 const gameoverOverlay = mustGet<HTMLElement>('gameover-overlay');
 const failReasonEl = mustGet<HTMLParagraphElement>('fail-reason');
@@ -47,6 +57,8 @@ const medalBadge = mustGet<HTMLSpanElement>('medal-badge');
 const medalLabel = mustGet<HTMLSpanElement>('medal-label');
 const finalBestEl = mustGet<HTMLSpanElement>('final-best');
 const finalStreakEl = mustGet<HTMLSpanElement>('final-streak');
+const finalShardsEl = mustGet<HTMLSpanElement>('final-shards');
+const finalRunShardsEl = mustGet<HTMLSpanElement>('final-run-shards');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
@@ -54,12 +66,20 @@ const shareToast = mustGet<HTMLParagraphElement>('share-toast');
 
 const engine = new OrbitSnapEngine();
 const renderer = new OrbitSnapRenderer(canvas);
-const sound = new SoundEngine(engine.stats.muted, engine.stats.musicMuted);
+const sound = new SoundEngine(
+  engine.stats.muted,
+  engine.stats.musicMuted,
+  engine.stats.selectedAudioTheme
+);
 
 let lastDisplayedScore = -1;
+let lastDisplayedShards = -1;
 let scorePopTimeout: number | null = null;
+let shardPopTimeout: number | null = null;
 let tierBannerTimeout: number | null = null;
 let skinHintTimeout: number | null = null;
+let shopToastTimeout: number | null = null;
+let shopOpen = false;
 
 const FAIL_LABELS: Record<FailReason, string> = {
   missed: 'LOST IN SPACE',
@@ -105,6 +125,140 @@ function showSkinHint(message: string): void {
     skinHintTimeout = null;
     renderSkinBar();
   }, 2400);
+}
+
+function showShopToast(message: string, isWarn = false): void {
+  shopToast.textContent = message;
+  shopToast.classList.toggle('warn', isWarn);
+  shopToast.classList.remove('hidden');
+  if (shopToastTimeout !== null) window.clearTimeout(shopToastTimeout);
+  shopToastTimeout = window.setTimeout(() => shopToast.classList.add('hidden'), 2200);
+}
+
+function setShopOpen(open: boolean): void {
+  shopOpen = open;
+  shopOverlay.classList.toggle('hidden', !open);
+  if (open) {
+    shopToast.classList.add('hidden');
+    renderShopModal();
+  }
+}
+
+function renderShopModal(): void {
+  shopShardsEl.textContent = String(engine.stats.shards);
+
+  // 1. Cosmetic Orb Trails
+  shopTrailsList.innerHTML = '';
+  for (const trail of SHOP_TRAILS) {
+    const owned = engine.stats.ownedTrails.includes(trail.id);
+    const equipped = engine.stats.selectedTrail === trail.id;
+    const canAfford = engine.stats.shards >= trail.cost;
+
+    const row = document.createElement('div');
+    row.className = `shop-item${equipped ? ' equipped' : ''}`;
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+
+    const swatch = document.createElement('span');
+    swatch.className = 'shop-swatch';
+    swatch.style.background = trail.accent;
+    swatch.style.boxShadow = `0 0 10px ${trail.accent}`;
+
+    const text = document.createElement('div');
+    text.className = 'shop-item-text';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'shop-item-name';
+    nameEl.textContent = trail.name;
+    const descEl = document.createElement('span');
+    descEl.className = 'shop-item-desc';
+    descEl.textContent = trail.desc;
+    text.append(nameEl, descEl);
+    info.append(swatch, text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${
+      equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
+    }`;
+    btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `◆ ${trail.cost}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      const res = engine.buyOrEquipTrail(trail.id);
+      if (res.ok) {
+        if (res.bought) {
+          sound.playShopUnlock();
+          showShopToast(`Unlocked ${trail.name}!`);
+        } else {
+          showShopToast(`Equipped ${trail.name}`);
+        }
+        renderShopModal();
+      } else {
+        showShopToast(res.reason ?? 'Not enough shards', true);
+      }
+    });
+
+    row.append(info, btn);
+    shopTrailsList.appendChild(row);
+  }
+
+  // 2. Alternate Web Audio Synth Themes
+  shopAudioList.innerHTML = '';
+  for (const theme of SHOP_AUDIO_THEMES) {
+    const owned = engine.stats.ownedAudioThemes.includes(theme.id);
+    const equipped = engine.stats.selectedAudioTheme === theme.id;
+    const canAfford = engine.stats.shards >= theme.cost;
+
+    const row = document.createElement('div');
+    row.className = `shop-item${equipped ? ' equipped' : ''}`;
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+
+    const swatch = document.createElement('span');
+    swatch.className = 'shop-swatch';
+    swatch.style.background = theme.accent;
+    swatch.style.boxShadow = `0 0 10px ${theme.accent}`;
+
+    const text = document.createElement('div');
+    text.className = 'shop-item-text';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'shop-item-name';
+    nameEl.textContent = theme.name;
+    const descEl = document.createElement('span');
+    descEl.className = 'shop-item-desc';
+    descEl.textContent = theme.desc;
+    text.append(nameEl, descEl);
+    info.append(swatch, text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${
+      equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
+    }`;
+    btn.textContent = equipped ? 'PLAYING' : owned ? 'EQUIP' : `◆ ${theme.cost}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      const res = engine.buyOrEquipAudioTheme(theme.id);
+      if (res.ok) {
+        sound.setTheme(theme.id);
+        if (res.bought) {
+          sound.playShopUnlock();
+          showShopToast(`Unlocked ${theme.name} synth!`);
+        } else {
+          showShopToast(`Now playing: ${theme.name}`);
+        }
+        renderShopModal();
+      } else {
+        showShopToast(res.reason ?? 'Not enough shards', true);
+      }
+    });
+
+    row.append(info, btn);
+    shopAudioList.appendChild(row);
+  }
 }
 
 function renderSkinBar(): void {
@@ -162,6 +316,21 @@ function renderSkinBar(): void {
 function syncUI(snap: GameSnapshot): void {
   const activeBest = snap.mode === 'daily' ? snap.dailyBestScore : snap.bestScore;
   hudBest.textContent = String(activeBest);
+
+  if (snap.shards !== lastDisplayedShards) {
+    hudShards.textContent = String(snap.shards);
+    if (lastDisplayedShards >= 0 && snap.shards > lastDisplayedShards) {
+      hudShardPill.classList.remove('pop');
+      void hudShardPill.offsetWidth;
+      hudShardPill.classList.add('pop');
+      if (shardPopTimeout !== null) window.clearTimeout(shardPopTimeout);
+      shardPopTimeout = window.setTimeout(() => hudShardPill.classList.remove('pop'), 180);
+    }
+    lastDisplayedShards = snap.shards;
+  }
+  if (shopOpen) {
+    shopShardsEl.textContent = String(snap.shards);
+  }
 
   // Score pop animation
   if (snap.score !== lastDisplayedScore) {
@@ -237,6 +406,13 @@ function syncUI(snap: GameSnapshot): void {
     finalScoreEl.textContent = String(snap.score);
     finalBestEl.textContent = String(activeBest);
     finalStreakEl.textContent = String(snap.maxRunStreak);
+    finalShardsEl.textContent = `◆ ${snap.shards}`;
+    if (snap.runShards > 0) {
+      finalRunShardsEl.textContent = `+${snap.runShards} run`;
+      finalRunShardsEl.classList.remove('hidden');
+    } else {
+      finalRunShardsEl.classList.add('hidden');
+    }
     newBestTag.textContent = snap.mode === 'daily' ? '★ NEW DAILY BEST ★' : '★ NEW BEST ★';
     newBestTag.classList.toggle('hidden', !snap.isNewBest);
     retryBtn.disabled = !snap.canRestart;
@@ -293,6 +469,7 @@ window.addEventListener('touchend', unlockAudio, { passive: true });
 
 // Unified zero-latency tap input
 function onPrimaryAction(): void {
+  if (shopOpen) return;
   sound.unlock();
   engine.handleTap();
 }
@@ -355,6 +532,26 @@ modeDailyBtn.addEventListener('click', (e) => {
   engine.setMode('daily');
 });
 
+shopOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+shopOpenBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  setShopOpen(true);
+});
+
+shopCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+shopCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setShopOpen(false);
+});
+
+shopOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (e.target === shopOverlay) {
+    setShopOpen(false);
+  }
+});
+
 menuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 menuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -392,6 +589,12 @@ shareBtn.addEventListener('click', async (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (e.code === 'Escape' && shopOpen) {
+    e.preventDefault();
+    setShopOpen(false);
+    return;
+  }
+  if (shopOpen) return;
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
     e.preventDefault();
     onPrimaryAction();

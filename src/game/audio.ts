@@ -1,4 +1,4 @@
-import type { GameEvent, GamePhase } from './types';
+import type { AudioThemeId, GameEvent, GamePhase } from './types';
 
 // Pentatonic major scale (C5 -> E6) for ascending Perfect Snap dopamine hits
 const PERFECT_NOTES_HZ = [
@@ -44,6 +44,54 @@ const PROGRESSION = [
   },
 ];
 
+// Chiptune 8-Bit energetic arcade progression (Em -> C -> G -> D)
+const CHIPTUNE_PROGRESSION = [
+  {
+    bass: 82.41, // E2
+    arp: [329.63, 392.0, 493.88, 659.25], // E4 G4 B4 E5
+    lead: [659.25, 783.99, 987.77, 0, 783.99, 659.25, 587.33, 659.25],
+  },
+  {
+    bass: 65.41, // C2
+    arp: [261.63, 329.63, 392.0, 523.25], // C4 E4 G4 C5
+    lead: [523.25, 659.25, 783.99, 0, 659.25, 523.25, 493.88, 523.25],
+  },
+  {
+    bass: 98.0, // G2
+    arp: [392.0, 493.88, 587.33, 783.99], // G4 B4 D5 G5
+    lead: [783.99, 987.77, 1174.66, 0, 987.77, 783.99, 659.25, 783.99],
+  },
+  {
+    bass: 73.42, // D2
+    arp: [293.66, 369.99, 440.0, 587.33], // D4 F#4 A4 D5
+    lead: [587.33, 739.99, 880.0, 739.99, 587.33, 0, 493.88, 587.33],
+  },
+];
+
+// Deep Space hypnotic cosmic progression (Dm9 -> Bbmaj7 -> Fmaj7 -> Csus2)
+const DEEPSPACE_PROGRESSION = [
+  {
+    bass: 73.42, // D2
+    pad: [146.83, 220.0, 261.63, 329.63], // D3 A3 C4 E4
+    bell: [587.33, 0, 0, 659.25, 0, 880.0, 0, 0],
+  },
+  {
+    bass: 58.27, // Bb1
+    pad: [116.54, 174.61, 220.0, 293.66], // Bb2 F3 A3 D4
+    bell: [523.25, 0, 587.33, 0, 0, 698.46, 0, 0],
+  },
+  {
+    bass: 87.31, // F2
+    pad: [174.61, 220.0, 261.63, 329.63], // F3 A3 C4 E4
+    bell: [659.25, 0, 0, 523.25, 0, 698.46, 0, 0],
+  },
+  {
+    bass: 65.41, // C2
+    pad: [130.81, 196.0, 261.63, 293.66], // C3 G3 C4 D4
+    bell: [587.33, 0, 523.25, 0, 392.0, 0, 523.25, 0],
+  },
+];
+
 export interface MusicState {
   phase: GamePhase;
   tier: number;
@@ -60,15 +108,34 @@ export class SoundEngine {
 
   private muted: boolean;
   private musicMuted: boolean;
+  private theme: AudioThemeId;
   private musicState: MusicState = { phase: 'title', tier: 0, fever: false };
 
   private schedulerId: number | null = null;
   private nextStepTime = 0;
   private currentStep = 0;
 
-  constructor(muted = false, musicMuted = false) {
+  constructor(muted = false, musicMuted = false, theme: AudioThemeId = 'synthwave') {
     this.muted = muted;
     this.musicMuted = musicMuted;
+    this.theme = theme;
+  }
+
+  public getTheme(): AudioThemeId {
+    return this.theme;
+  }
+
+  public setTheme(theme: AudioThemeId): void {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    this.syncAudioBuses();
+  }
+
+  public playShopUnlock(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, i) => {
+      this.playTone(f, f * 1.01, 0.22, 'triangle', 0.22, i * 0.05);
+    });
   }
 
   public isMuted(): boolean {
@@ -235,6 +302,18 @@ export class SoundEngine {
   }
 
   private getCurrentBpm(): number {
+    if (this.theme === 'chiptune') {
+      if (this.musicState.phase === 'title') return 124;
+      if (this.musicState.phase === 'gameover') return 116;
+      const base = 128 + Math.min(this.musicState.tier, 5) * 5;
+      return this.musicState.fever ? base + 6 : base;
+    }
+    if (this.theme === 'deepspace') {
+      if (this.musicState.phase === 'title') return 94;
+      if (this.musicState.phase === 'gameover') return 90;
+      const base = 98 + Math.min(this.musicState.tier, 5) * 4;
+      return this.musicState.fever ? base + 5 : base;
+    }
     if (this.musicState.phase === 'title') return 114;
     if (this.musicState.phase === 'gameover') return 110;
     const base = 118 + Math.min(this.musicState.tier, 5) * 6;
@@ -243,6 +322,15 @@ export class SoundEngine {
 
   private scheduleMusicStep(step: number, time: number): void {
     if (!this.ctx || !this.musicFilter) return;
+
+    if (this.theme === 'chiptune') {
+      this.scheduleChiptuneStep(step, time);
+      return;
+    }
+    if (this.theme === 'deepspace') {
+      this.scheduleDeepSpaceStep(step, time);
+      return;
+    }
 
     const bar = Math.floor(step / 16) % PROGRESSION.length;
     const stepInBar = step % 16;
@@ -303,6 +391,90 @@ export class SoundEngine {
         const freq = fever ? leadFreq * 2 : leadFreq;
         const vol = tier >= 1 || fever ? 0.14 : 0.095;
         this.scheduleLeadNote(freq, time, stepDur * 2.2, vol);
+      }
+    }
+  }
+
+  private scheduleChiptuneStep(step: number, time: number): void {
+    const bar = Math.floor(step / 16) % CHIPTUNE_PROGRESSION.length;
+    const stepInBar = step % 16;
+    const chord = CHIPTUNE_PROGRESSION[bar];
+    const { phase, tier, fever } = this.musicState;
+    const playing = phase === 'playing';
+    const stepDur = 60 / this.getCurrentBpm() / 4;
+
+    // 1. Bouncing 8-bit square bass (octave jump on off-beats)
+    if (stepInBar % 2 === 0) {
+      const oct = stepInBar % 4 === 2 ? 2 : 1;
+      this.schedulePluck(chord.bass * oct, time, stepDur * 1.4, playing ? 0.22 : 0.14, 'square');
+    }
+
+    // 2. Classic rapid 16th-note chiptune arpeggio
+    if (playing || stepInBar % 2 === 0) {
+      const arpNote = chord.arp[stepInBar % chord.arp.length] * (fever ? 2 : 1);
+      this.schedulePluck(arpNote, time, stepDur * 0.85, playing ? 0.13 : 0.09, 'square');
+    }
+
+    // 3. Upbeat retro arcade lead
+    if (playing && stepInBar % 2 === 0) {
+      const lead = chord.lead[stepInBar / 2];
+      if (lead > 0) {
+        this.schedulePluck(
+          fever ? lead * 1.5 : lead,
+          time,
+          stepDur * 1.75,
+          tier >= 1 || fever ? 0.15 : 0.11,
+          'square'
+        );
+      }
+    }
+
+    // 4. Snappy 8-bit drums
+    if (playing) {
+      if (stepInBar % 4 === 0) this.scheduleKick(time, 0.56);
+      if (stepInBar === 4 || stepInBar === 12) this.scheduleSnare(time, 0.24);
+      if (stepInBar % 2 === 1) this.scheduleHiHat(time, 0.085);
+    }
+  }
+
+  private scheduleDeepSpaceStep(step: number, time: number): void {
+    const bar = Math.floor(step / 16) % DEEPSPACE_PROGRESSION.length;
+    const stepInBar = step % 16;
+    const chord = DEEPSPACE_PROGRESSION[bar];
+    const { phase, tier, fever } = this.musicState;
+    const playing = phase === 'playing';
+    const stepDur = 60 / this.getCurrentBpm() / 4;
+
+    // 1. Lush cosmic harmonic pad across each bar
+    if (stepInBar === 0) {
+      for (const freq of chord.pad) {
+        this.schedulePadNote(freq, time, stepDur * 15.8, playing ? 0.095 : 0.11);
+      }
+      this.scheduleSubNote(chord.bass, time, stepDur * 14, playing ? 0.34 : 0.24);
+    }
+
+    // 2. Deep pulsing sub swell on beat 3
+    if (stepInBar === 8) {
+      this.scheduleSubNote(chord.bass * (tier >= 2 ? 1.5 : 1), time, stepDur * 7.5, playing ? 0.26 : 0.16);
+    }
+
+    // 3. Crystalline cosmic bell chimes + echo shimmer
+    if (stepInBar % 2 === 0) {
+      const bell = chord.bell[stepInBar / 2];
+      if (bell > 0) {
+        const freq = fever ? bell * 2 : bell;
+        this.schedulePluck(freq, time, stepDur * 4.2, 0.16, 'sine');
+        this.schedulePluck(freq * 1.5, time + stepDur * 1.5, stepDur * 3.0, 0.075, 'sine');
+      }
+    }
+
+    // 4. Soft hypnotic cosmic pulse kick & airy hats
+    if (playing) {
+      if (stepInBar === 0 || stepInBar === 10 || (tier >= 1 && stepInBar === 8)) {
+        this.scheduleKick(time, 0.44);
+      }
+      if (tier >= 1 && stepInBar % 4 === 2) {
+        this.scheduleHiHat(time, 0.065);
       }
     }
   }
@@ -478,6 +650,7 @@ export class SoundEngine {
 
   public handleEvent(event: GameEvent): void {
     if (event.snapshot) {
+      this.setTheme(event.snapshot.audioTheme);
       this.setMusicState({
         phase: event.snapshot.phase,
         tier: event.snapshot.tier,

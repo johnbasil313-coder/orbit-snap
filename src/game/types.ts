@@ -8,6 +8,10 @@ export type RingKind = 'normal' | 'turbo' | 'glitch' | 'warp';
 
 export type OrbSkinId = 'pulse' | 'solar' | 'ghost' | 'prism';
 
+export type TrailStyleId = 'ribbon' | 'lightning' | 'starburst' | 'matrix';
+
+export type AudioThemeId = 'synthwave' | 'chiptune' | 'deepspace';
+
 export type FailReason = 'missed' | 'blocker' | 'decay' | 'laser' | 'gravity';
 
 export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold' | 'prism';
@@ -209,6 +213,22 @@ export interface Star {
   alpha: number;
 }
 
+export interface ShopTrailDef {
+  id: TrailStyleId;
+  name: string;
+  desc: string;
+  cost: number;
+  accent: string;
+}
+
+export interface ShopAudioDef {
+  id: AudioThemeId;
+  name: string;
+  desc: string;
+  cost: number;
+  accent: string;
+}
+
 export interface PersistentStats {
   bestScore: number;
   dailyBestScore: number;
@@ -216,7 +236,12 @@ export interface PersistentStats {
   bestStreak: number;
   totalRuns: number;
   totalPerfects: number;
+  shards: number;
   selectedSkin: OrbSkinId;
+  ownedTrails: TrailStyleId[];
+  selectedTrail: TrailStyleId;
+  ownedAudioThemes: AudioThemeId[];
+  selectedAudioTheme: AudioThemeId;
   muted: boolean;
   musicMuted: boolean;
 }
@@ -226,6 +251,10 @@ export interface GameSnapshot {
   mode: GameMode;
   dailyDate: string;
   skin: OrbSkinId;
+  trail: TrailStyleId;
+  audioTheme: AudioThemeId;
+  shards: number;
+  runShards: number;
   score: number;
   tier: number;
   tierLabel: string;

@@ -96,4 +96,20 @@ describe('SoundEngine music & shooting SFX', () => {
     expect(mock.startedOscs.length - oscsBeforeLaunch).toBe(3);
     expect(mock.startedBuffers.length - buffersBeforeLaunch).toBe(1);
   });
+
+  it('supports switching between Synthwave, Chiptune 8-Bit, and Deep Space themes cleanly', () => {
+    for (const theme of ['synthwave', 'chiptune', 'deepspace'] as const) {
+      const mock = createMockAudioContext();
+      vi.stubGlobal('window', {
+        AudioContext: vi.fn(() => mock.ctx),
+        setInterval: vi.fn(() => 1),
+      });
+
+      const sound = new SoundEngine(false, false, theme);
+      sound.setMusicState({ phase: 'playing', tier: 1, fever: false });
+      sound.unlock();
+      expect(sound.getTheme()).toBe(theme);
+      expect(mock.startedOscs.length).toBeGreaterThanOrEqual(3);
+    }
+  });
 });

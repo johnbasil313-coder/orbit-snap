@@ -369,4 +369,59 @@ describe('OrbitSnapEngine simulation', () => {
     const injected = engine.laserGates[engine.laserGates.length - 1];
     expect(getLaserGateState(injected)).toBe('open');
   });
+
+  it('banks Energy Shards persistently and allows spending shards on cosmetic trails and synth themes', () => {
+    const engine = new OrbitSnapEngine({ rng: createSeededRng(123), persist: false });
+    engine.handleTap();
+    expect(engine.stats.shards).toBe(0);
+    expect(engine.runShards).toBe(0);
+
+    // Place a shard directly along the flight path to Ring 1
+    const curr = engine.getCurrentRing();
+    const next = engine.getNextRing()!;
+    const angle = computePerfectLaunchAngle(
+      curr.x,
+      curr.y,
+      curr.radius,
+      curr.direction,
+      next.x,
+      next.y
+    )!;
+    const origin = getOrbitPosition(curr.x, curr.y, curr.radius, angle);
+    engine.shards.push({
+      id: 555,
+      x: (origin.x + next.x) / 2,
+      y: (origin.y + next.y) / 2,
+      radius: 14,
+      collected: false,
+      pulsePhase: 0,
+    });
+
+    aimAndLaunchPerfect(engine);
+    stepUntilLandedOrDead(engine);
+    expect(engine.runShards).toBeGreaterThanOrEqual(1);
+    expect(engine.stats.shards).toBeGreaterThanOrEqual(1);
+
+    // Purchase fails when insufficient shards
+    const denied = engine.buyOrEquipTrail('lightning');
+    expect(denied.ok).toBe(false);
+    expect(engine.stats.selectedTrail).toBe('ribbon');
+
+    // Grant shards, purchase Lightning Arc (cost 8) and Chiptune 8-Bit (cost 10)
+    engine.stats.shards = 20;
+    const buyTrail = engine.buyOrEquipTrail('lightning');
+    expect(buyTrail).toEqual({ ok: true, bought: true });
+    expect(engine.stats.shards).toBe(12);
+    expect(engine.stats.selectedTrail).toBe('lightning');
+
+    const buyAudio = engine.buyOrEquipAudioTheme('chiptune');
+    expect(buyAudio).toEqual({ ok: true, bought: true });
+    expect(engine.stats.shards).toBe(2);
+    expect(engine.stats.selectedAudioTheme).toBe('chiptune');
+
+    // Re-equipping an already-owned item costs 0 shards
+    const reEquip = engine.buyOrEquipTrail('ribbon');
+    expect(reEquip).toEqual({ ok: true, bought: false });
+    expect(engine.stats.shards).toBe(2);
+  });
 });

@@ -17,12 +17,14 @@ import {
   TURBO_RING_COLOR,
   WARP_RING_COLOR,
   createSeededRngFromString,
+  getAudioThemeDef,
   getMedalForScore,
   getPaletteForScore,
   getSkinDef,
   getTierForScore,
   getTierLabel,
   getTodayDateString,
+  getTrailDef,
 } from './constants';
 import {
   clamp,
@@ -43,6 +45,7 @@ import {
 } from './math';
 import { loadStats, saveStats } from './storage';
 import type {
+  AudioThemeId,
   EnergyShard,
   FailReason,
   FloatingText,
@@ -61,6 +64,7 @@ import type {
   Shockwave,
   SkinPerks,
   Star,
+  TrailStyleId,
   WarpBeam,
 } from './types';
 
@@ -87,6 +91,7 @@ export class OrbitSnapEngine {
 
   public currentRingIndex = 0;
   public score = 0;
+  public runShards = 0;
   public tier = 0;
   public streak = 0;
   public maxRunStreak = 0;
@@ -129,7 +134,12 @@ export class OrbitSnapEngine {
           bestStreak: 0,
           totalRuns: 0,
           totalPerfects: 0,
+          shards: 0,
           selectedSkin: 'pulse',
+          ownedTrails: ['ribbon'],
+          selectedTrail: 'ribbon',
+          ownedAudioThemes: ['synthwave'],
+          selectedAudioTheme: 'synthwave',
           muted: false,
           musicMuted: false,
         };
@@ -159,6 +169,10 @@ export class OrbitSnapEngine {
       mode: this.mode,
       dailyDate: this.stats.dailyDate,
       skin: this.stats.selectedSkin,
+      trail: this.stats.selectedTrail,
+      audioTheme: this.stats.selectedAudioTheme,
+      shards: this.stats.shards,
+      runShards: this.runShards,
       score: this.score,
       tier: this.tier,
       tierLabel: getTierLabel(this.tier),
@@ -174,6 +188,44 @@ export class OrbitSnapEngine {
       paletteName: this.palette.name,
       canRestart: this.phase === 'gameover' && this.gameOverTimer >= GAMEOVER_LOCKOUT_SECONDS,
     };
+  }
+
+  public buyOrEquipTrail(id: TrailStyleId): { ok: boolean; bought: boolean; reason?: string } {
+    const def = getTrailDef(id);
+    if (this.stats.ownedTrails.includes(id)) {
+      this.stats.selectedTrail = id;
+      if (this.persist) saveStats(this.stats);
+      this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      return { ok: true, bought: false };
+    }
+    if (this.stats.shards < def.cost) {
+      return { ok: false, bought: false, reason: `Need ${def.cost - this.stats.shards} more ◆` };
+    }
+    this.stats.shards -= def.cost;
+    this.stats.ownedTrails.push(id);
+    this.stats.selectedTrail = id;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, bought: true };
+  }
+
+  public buyOrEquipAudioTheme(id: AudioThemeId): { ok: boolean; bought: boolean; reason?: string } {
+    const def = getAudioThemeDef(id);
+    if (this.stats.ownedAudioThemes.includes(id)) {
+      this.stats.selectedAudioTheme = id;
+      if (this.persist) saveStats(this.stats);
+      this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      return { ok: true, bought: false };
+    }
+    if (this.stats.shards < def.cost) {
+      return { ok: false, bought: false, reason: `Need ${def.cost - this.stats.shards} more ◆` };
+    }
+    this.stats.shards -= def.cost;
+    this.stats.ownedAudioThemes.push(id);
+    this.stats.selectedAudioTheme = id;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, bought: true };
   }
 
   public setMode(mode: GameMode): void {
@@ -251,6 +303,7 @@ export class OrbitSnapEngine {
 
     this.currentRingIndex = 0;
     this.score = 0;
+    this.runShards = 0;
     this.tier = 0;
     this.streak = 0;
     this.maxRunStreak = 0;
@@ -647,6 +700,9 @@ export class OrbitSnapEngine {
       const seg = closestPointOnSegment(prevX, prevY, nextX, nextY, shard.x, shard.y);
       if (seg.dist <= this.orb.radius + shard.radius + 5) {
         shard.collected = true;
+        this.runShards += 1;
+        this.stats.shards += 1;
+        if (this.persist) saveStats(this.stats);
         const bonus = (this.feverActive ? 6 : 3) + perks.shardWarpBonus;
         this.addScore(bonus);
         this.spawnParticles(shard.x, shard.y, 18, '#ffe156', 90, 260);
@@ -664,14 +720,14 @@ export class OrbitSnapEngine {
           x: shard.x,
           y: shard.y - 12,
           vy: -58,
-          text: `+${bonus}`,
-          subtext: 'SHARD',
+          text: `+1 ◆`,
+          subtext: `+${bonus} PTS`,
           color: '#ffe156',
-          scale: 1.05,
+          scale: 1.08,
           age: 0,
-          maxAge: 0.85,
+          maxAge: 0.88,
         });
-        this.emit({ type: 'shard', score: this.score });
+        this.emit({ type: 'shard', score: this.score, snapshot: this.getSnapshot() });
       }
     }
 
@@ -1058,8 +1114,11 @@ export class OrbitSnapEngine {
     this.tier = getTierForScore(this.score);
     this.palette = getPaletteForScore(this.score);
 
-    // Every 10 points: immediately upgrade upcoming orbits & inject the new Round's signature mechanic!
+    // Every 10 points: immediately upgrade upcoming orbits, award +1 bonus shard, & inject new Round mechanic!
     if (this.tier > prevTier) {
+      this.runShards += 1;
+      this.stats.shards += 1;
+      if (this.persist) saveStats(this.stats);
       for (let i = this.currentRingIndex + 1; i < this.rings.length; i++) {
         const forceSpecial = this.tier === 2 && i === this.currentRingIndex + 1;
         upgradeRingForScore(this.rings[i], this.score, this.rng, forceSpecial);
