@@ -1,0 +1,705 @@
+import type { GameEvent, GamePhase } from './types';
+
+// Pentatonic major scale (C5 -> E6) for ascending Perfect Snap dopamine hits
+const PERFECT_NOTES_HZ = [
+  523.25, // C5
+  587.33, // D5
+  659.25, // E5
+  783.99, // G5
+  880.0, // A5
+  1046.5, // C6
+  1174.66, // D6
+  1318.51, // E6
+];
+
+// Catchy Neon Synthwave 4-bar progression in A minor (Am -> F -> C -> G)
+const PROGRESSION = [
+  {
+    bass: 110.0, // A2 (audible even on small laptop/phone speakers!)
+    sub: 55.0, // A1
+    pad: [220.0, 261.63, 329.63], // A3, C4, E4
+    arp: [220.0, 329.63, 440.0, 523.25, 440.0, 329.63, 392.0, 329.63],
+    lead: [659.25, 0, 587.33, 523.25, 0, 440.0, 523.25, 587.33],
+  },
+  {
+    bass: 87.31, // F2
+    sub: 43.65, // F1
+    pad: [174.61, 220.0, 261.63], // F3, A3, C4
+    arp: [174.61, 261.63, 349.23, 440.0, 349.23, 261.63, 329.63, 261.63],
+    lead: [523.25, 0, 659.25, 587.33, 0, 523.25, 440.0, 0],
+  },
+  {
+    bass: 130.81, // C3
+    sub: 65.41, // C2
+    pad: [261.63, 329.63, 392.0], // C4, E4, G4
+    arp: [261.63, 392.0, 523.25, 659.25, 523.25, 392.0, 493.88, 392.0],
+    lead: [783.99, 0, 659.25, 523.25, 587.33, 0, 659.25, 0],
+  },
+  {
+    bass: 98.0, // G2
+    sub: 49.0, // G1
+    pad: [196.0, 246.94, 293.66], // G3, B3, D4
+    arp: [196.0, 293.66, 392.0, 493.88, 392.0, 293.66, 440.0, 293.66],
+    lead: [587.33, 0, 783.99, 659.25, 587.33, 493.88, 587.33, 0],
+  },
+];
+
+export interface MusicState {
+  phase: GamePhase;
+  tier: number;
+  fever: boolean;
+}
+
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private masterComp: DynamicsCompressorNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicMaster: GainNode | null = null;
+  private musicFilter: BiquadFilterNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
+  private muted: boolean;
+  private musicMuted: boolean;
+  private musicState: MusicState = { phase: 'title', tier: 0, fever: false };
+
+  private schedulerId: number | null = null;
+  private nextStepTime = 0;
+  private currentStep = 0;
+
+  constructor(muted = false, musicMuted = false) {
+    this.muted = muted;
+    this.musicMuted = musicMuted;
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.syncAudioBuses();
+  }
+
+  public isMusicMuted(): boolean {
+    return this.musicMuted;
+  }
+
+  public setMusicMuted(musicMuted: boolean): void {
+    this.musicMuted = musicMuted;
+    this.syncAudioBuses();
+  }
+
+  public setMusicState(state: MusicState): void {
+    this.musicState = state;
+    this.syncAudioBuses();
+  }
+
+  public setPaused(paused: boolean): void {
+    if (!this.ctx) return;
+    if (paused && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    } else if (!paused && this.ctx.state === 'suspended' && !this.muted) {
+      void this.ctx.resume().catch(() => {});
+      this.nextStepTime = this.ctx.currentTime + 0.05;
+    }
+  }
+
+  /** Must be invoked inside a user gesture handler to unlock iOS/Android/Chrome audio */
+  public unlock(): void {
+    if (typeof window === 'undefined') return;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+      this.setupBuses(this.ctx);
+      this.startSequencer();
+    }
+
+    if (this.ctx.state === 'suspended') {
+      void this.ctx
+        .resume()
+        .then(() => {
+          if (!this.ctx) return;
+          this.nextStepTime = this.ctx.currentTime + 0.02;
+          this.syncAudioBuses();
+          this.pumpSequencer();
+        })
+        .catch(() => {});
+    } else {
+      this.syncAudioBuses();
+      this.pumpSequencer();
+    }
+  }
+
+  private setupBuses(ctx: AudioContext): void {
+    // Master dynamics compressor keeps both music & SFX punchy and distortion-free
+    this.masterComp = ctx.createDynamicsCompressor();
+    this.masterComp.threshold.value = -14;
+    this.masterComp.knee.value = 18;
+    this.masterComp.ratio.value = 4;
+    this.masterComp.attack.value = 0.004;
+    this.masterComp.release.value = 0.14;
+    this.masterComp.connect(ctx.destination);
+
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = 0.9;
+    this.sfxBus.connect(this.masterComp);
+
+    this.musicFilter = ctx.createBiquadFilter();
+    this.musicFilter.type = 'lowpass';
+    this.musicFilter.frequency.value = 2600;
+    this.musicFilter.Q.value = 0.7;
+
+    this.musicMaster = ctx.createGain();
+    this.musicMaster.gain.value = 0.0001;
+
+    this.musicFilter.connect(this.musicMaster);
+    this.musicMaster.connect(this.masterComp);
+
+    // Precompute reusable 0.3s white noise buffer for shooting whoosh, hats, snare, crash
+    const len = Math.floor(ctx.sampleRate * 0.3);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buf;
+  }
+
+  private syncAudioBuses(): void {
+    if (!this.ctx || !this.musicMaster || !this.musicFilter || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const musicAudible = !this.muted && !this.musicMuted;
+
+    this.sfxBus.gain.cancelScheduledValues(now);
+    this.sfxBus.gain.setTargetAtTime(this.muted ? 0.0001 : 0.92, now, 0.02);
+
+    let targetGain = 0.0001;
+    let targetCutoff = 1400;
+
+    if (musicAudible) {
+      if (this.musicState.phase === 'title') {
+        targetGain = 0.48;
+        targetCutoff = 1800;
+      } else if (this.musicState.phase === 'gameover') {
+        targetGain = 0.3;
+        targetCutoff = 760;
+      } else {
+        targetGain = this.musicState.fever ? 0.68 : 0.58;
+        targetCutoff = this.musicState.fever
+          ? 7500
+          : Math.min(6200, 3200 + this.musicState.tier * 650);
+      }
+    }
+
+    this.musicMaster.gain.cancelScheduledValues(now);
+    this.musicMaster.gain.setTargetAtTime(targetGain, now, 0.08);
+
+    this.musicFilter.frequency.cancelScheduledValues(now);
+    this.musicFilter.frequency.setTargetAtTime(targetCutoff, now, 0.12);
+  }
+
+  private startSequencer(): void {
+    if (this.schedulerId !== null || !this.ctx) return;
+    this.nextStepTime = this.ctx.currentTime + 0.03;
+    this.currentStep = 0;
+
+    this.schedulerId = window.setInterval(() => {
+      this.pumpSequencer();
+    }, 30);
+  }
+
+  private pumpSequencer(): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (this.muted || this.musicMuted) {
+      this.nextStepTime = this.ctx.currentTime + 0.05;
+      return;
+    }
+
+    // Prevent scheduling catch-up storm if browser throttled timers
+    if (this.nextStepTime < this.ctx.currentTime - 0.1) {
+      this.nextStepTime = this.ctx.currentTime + 0.02;
+    }
+
+    const lookahead = 0.14;
+    while (this.nextStepTime < this.ctx.currentTime + lookahead) {
+      this.scheduleMusicStep(this.currentStep, this.nextStepTime);
+      const bpm = this.getCurrentBpm();
+      const sixteenthDur = 60 / bpm / 4;
+      this.nextStepTime += sixteenthDur;
+      this.currentStep = (this.currentStep + 1) % 64;
+    }
+  }
+
+  private getCurrentBpm(): number {
+    if (this.musicState.phase === 'title') return 114;
+    if (this.musicState.phase === 'gameover') return 110;
+    const base = 118 + Math.min(this.musicState.tier, 5) * 6;
+    return this.musicState.fever ? base + 5 : base;
+  }
+
+  private scheduleMusicStep(step: number, time: number): void {
+    if (!this.ctx || !this.musicFilter) return;
+
+    const bar = Math.floor(step / 16) % PROGRESSION.length;
+    const stepInBar = step % 16;
+    const chord = PROGRESSION[bar];
+    const { phase, tier, fever } = this.musicState;
+    const playing = phase === 'playing';
+    const stepDur = 60 / this.getCurrentBpm() / 4;
+
+    // 1. Warm atmospheric chord pad on beat 1 of each bar
+    if (stepInBar === 0) {
+      for (const freq of chord.pad) {
+        this.schedulePadNote(freq, time, stepDur * 15.5, playing ? 0.075 : 0.09);
+      }
+    }
+
+    // 2. Driving 8th-note synthwave bassline (dual mid-bass + sub for laptop & headphone punch)
+    if (stepInBar % 2 === 0) {
+      const octaveUp = playing && tier >= 2 && stepInBar % 4 === 2;
+      const bassFreq = octaveUp ? chord.bass * 1.5 : chord.bass;
+      const accent = stepInBar % 4 === 0 ? 1.0 : 0.8;
+      this.scheduleBassNote(bassFreq, time, stepDur * 1.65, (playing ? 0.34 : 0.24) * accent);
+      if (stepInBar % 4 === 0) {
+        this.scheduleSubNote(chord.sub, time, stepDur * 3.2, playing ? 0.28 : 0.18);
+      }
+    }
+
+    // 3. Bright neon synth arpeggio
+    if (stepInBar % 2 === 0 || (playing && (tier >= 1 || fever))) {
+      const arpIdx = Math.floor(stepInBar / 2) % chord.arp.length;
+      const noteIdx = stepInBar % 2 === 0 ? arpIdx : (arpIdx + 2) % chord.arp.length;
+      let freq = chord.arp[noteIdx];
+      if (fever && stepInBar % 4 === 3) freq *= 2;
+      const vol = stepInBar % 2 === 0 ? 0.19 : 0.11;
+      this.schedulePluck(freq, time, stepDur * 1.45, vol, 'triangle');
+    }
+
+    // 4. Electronic arcade groove (kick, hat, snare)
+    if (playing) {
+      if (stepInBar % 4 === 0) {
+        this.scheduleKick(time, tier >= 1 ? 0.65 : 0.52);
+      }
+      if (stepInBar % 4 === 2 || (tier >= 2 && stepInBar % 2 === 1)) {
+        this.scheduleHiHat(time, stepInBar % 4 === 2 ? 0.14 : 0.065);
+      }
+      if ((tier >= 1 || fever || bar % 2 === 1) && (stepInBar === 4 || stepInBar === 12)) {
+        this.scheduleSnare(time, tier >= 1 || fever ? 0.28 : 0.18);
+      }
+    } else if (phase === 'title' && stepInBar % 4 === 0) {
+      // Gentle heartbeat pulse on title screen
+      this.scheduleKick(time, 0.28);
+    }
+
+    // 5. Catchy synthwave lead melody (enters subtly on Tier 0 bars 2/4, full melody on Tier 1+ & Fever!)
+    const playLead = playing && (tier >= 1 || fever || bar === 1 || bar === 3);
+    if (playLead && stepInBar % 2 === 0) {
+      const leadFreq = chord.lead[stepInBar / 2];
+      if (leadFreq > 0) {
+        const freq = fever ? leadFreq * 2 : leadFreq;
+        const vol = tier >= 1 || fever ? 0.14 : 0.095;
+        this.scheduleLeadNote(freq, time, stepDur * 2.2, vol);
+      }
+    }
+  }
+
+  private scheduleBassNote(freq: number, time: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, time);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(980, time);
+    filter.frequency.exponentialRampToValueAtTime(240, time + dur);
+    filter.Q.value = 1.8;
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vol, time + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicFilter);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private scheduleSubNote(freq: number, time: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vol, time + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(gain);
+    gain.connect(this.musicFilter);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private schedulePadNote(freq: number, time: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vol, time + 0.22);
+    gain.gain.setValueAtTime(vol, Math.max(time + 0.23, time + dur - 0.35));
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(gain);
+    gain.connect(this.musicFilter);
+    osc.start(time);
+    osc.stop(time + dur + 0.04);
+  }
+
+  private schedulePluck(
+    freq: number,
+    time: number,
+    dur: number,
+    vol: number,
+    type: OscillatorType
+  ): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vol, time + 0.007);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(gain);
+    gain.connect(this.musicFilter);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private scheduleLeadNote(freq: number, time: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, time);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2400, time);
+    filter.frequency.exponentialRampToValueAtTime(900, time + dur);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(vol, time + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicFilter);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private scheduleKick(time: number, vol: number): void {
+    if (!this.ctx || !this.musicFilter) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(145, time);
+    osc.frequency.exponentialRampToValueAtTime(42, time + 0.11);
+
+    gain.gain.setValueAtTime(vol, time);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
+
+    osc.connect(gain);
+    gain.connect(this.musicFilter);
+    osc.start(time);
+    osc.stop(time + 0.17);
+  }
+
+  private scheduleHiHat(time: number, vol: number): void {
+    if (!this.ctx || !this.musicFilter || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 6800;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, time);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.048);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicFilter);
+    src.start(time);
+    src.stop(time + 0.06);
+  }
+
+  private scheduleSnare(time: number, vol: number): void {
+    if (!this.ctx || !this.musicFilter || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1850;
+    filter.Q.value = 0.65;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, time);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.13);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicFilter);
+    src.start(time);
+    src.stop(time + 0.15);
+  }
+
+  public handleEvent(event: GameEvent): void {
+    if (event.snapshot) {
+      this.setMusicState({
+        phase: event.snapshot.phase,
+        tier: event.snapshot.tier,
+        fever: event.snapshot.feverActive,
+      });
+    }
+
+    if (this.muted) return;
+    switch (event.type) {
+      case 'launch':
+        this.playLaunch();
+        break;
+      case 'snap':
+        this.playSnap();
+        break;
+      case 'perfect':
+        this.playPerfect(event.streak ?? 1);
+        break;
+      case 'feverStart':
+        this.playFeverStart();
+        break;
+      case 'tierUp':
+        this.playTierUp();
+        break;
+      case 'warp':
+        this.playWarp();
+        break;
+      case 'graze':
+        this.playGraze();
+        break;
+      case 'glitchFlip':
+        this.playGlitchFlip();
+        break;
+      case 'shard':
+        this.playShard();
+        break;
+      case 'shieldSave':
+        this.playShieldSave();
+        break;
+      case 'newBest':
+        this.playNewBest();
+        break;
+      case 'decayWarn':
+        this.playDecayTick();
+        break;
+      case 'crash':
+        this.playCrash();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Ensures AudioContext exists and resumes so SFX never get silently dropped on first tap */
+  private ensureSfxContext(): AudioContext | null {
+    if (this.muted) return null;
+    if (!this.ctx) this.unlock();
+    if (!this.ctx || !this.sfxBus) return null;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  private playTone(
+    freqStart: number,
+    freqEnd: number,
+    duration: number,
+    type: OscillatorType,
+    volume: number,
+    delay = 0
+  ): void {
+    const ctx = this.ensureSfxContext();
+    if (!ctx || !this.sfxBus) return;
+
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    if (freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+    }
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(this.sfxBus);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  /** Crisp, unmistakable neon plasma slingshot shooting sound */
+  private playLaunch(): void {
+    const ctx = this.ensureSfxContext();
+    if (!ctx || !this.sfxBus) return;
+
+    // 1. Punchy arcade laser "pew!" pitch drop
+    this.playTone(920, 210, 0.13, 'sawtooth', 0.24);
+    this.playTone(640, 175, 0.11, 'triangle', 0.34);
+
+    // 2. High-energy upward slingshot sparkle
+    this.playTone(340, 1180, 0.095, 'sine', 0.22, 0.01);
+
+    // 3. Crisp filtered air-burst propulsion whoosh
+    if (this.noiseBuffer) {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1100, now);
+      filter.frequency.exponentialRampToValueAtTime(3800, now + 0.11);
+      filter.Q.value = 1.6;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxBus);
+      src.start(now);
+      src.stop(now + 0.13);
+    }
+  }
+
+  private playSnap(): void {
+    this.playTone(440, 523.25, 0.13, 'triangle', 0.28);
+    this.playTone(880, 880, 0.1, 'sine', 0.14, 0.015);
+  }
+
+  private playPerfect(streak: number): void {
+    const idx = Math.min(Math.max(0, streak - 1), PERFECT_NOTES_HZ.length - 1);
+    const base = PERFECT_NOTES_HZ[idx];
+    this.playTone(base, base * 1.01, 0.26, 'triangle', 0.32);
+    this.playTone(base * 1.5, base * 1.5, 0.22, 'sine', 0.18, 0.02);
+    this.playTone(base * 2, base * 2, 0.18, 'sine', 0.12, 0.045);
+  }
+
+  private playFeverStart(): void {
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    chord.forEach((freq, i) => {
+      this.playTone(freq, freq * 1.02, 0.34, 'triangle', 0.22, i * 0.035);
+    });
+  }
+
+  private playTierUp(): void {
+    const sweep = [440, 554.37, 659.25, 880];
+    sweep.forEach((freq, i) => {
+      this.playTone(freq, freq * 1.015, 0.28, 'triangle', 0.24, i * 0.055);
+    });
+  }
+
+  private playWarp(): void {
+    this.playTone(280, 1480, 0.32, 'sawtooth', 0.18);
+    this.playTone(523.25, 1046.5, 0.26, 'triangle', 0.24, 0.04);
+    this.playTone(1318.51, 1567.98, 0.22, 'sine', 0.18, 0.1);
+  }
+
+  private playGraze(): void {
+    this.playTone(1480, 2340, 0.085, 'sine', 0.2);
+    this.playTone(980, 1650, 0.075, 'triangle', 0.14, 0.02);
+  }
+
+  private playGlitchFlip(): void {
+    this.playTone(640, 320, 0.06, 'square', 0.11);
+    this.playTone(360, 760, 0.07, 'triangle', 0.14, 0.045);
+  }
+
+  private playShard(): void {
+    this.playTone(1318.51, 1318.51, 0.12, 'sine', 0.22);
+    this.playTone(1975.53, 1975.53, 0.16, 'triangle', 0.2, 0.045);
+  }
+
+  private playShieldSave(): void {
+    this.playTone(329.63, 659.25, 0.22, 'sawtooth', 0.18);
+    this.playTone(880, 1174.66, 0.26, 'triangle', 0.24, 0.03);
+  }
+
+  private playNewBest(): void {
+    const fanfare = [659.25, 783.99, 1046.5];
+    fanfare.forEach((freq, i) => {
+      this.playTone(freq, freq, 0.26, 'triangle', 0.24, i * 0.075);
+    });
+  }
+
+  private playDecayTick(): void {
+    this.playTone(720, 440, 0.06, 'sine', 0.16);
+  }
+
+  private playCrash(): void {
+    const ctx = this.ensureSfxContext();
+    if (!ctx || !this.sfxBus) return;
+
+    // Punchy sub-bass drop
+    this.playTone(165, 36, 0.36, 'sawtooth', 0.32);
+    this.playTone(105, 28, 0.4, 'sine', 0.38);
+
+    // Brief filtered noise shatter
+    if (!this.noiseBuffer) return;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 950;
+
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxBus);
+    noise.start(now);
+    noise.stop(now + 0.19);
+  }
+}

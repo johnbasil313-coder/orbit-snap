@@ -1,0 +1,236 @@
+import type { MedalTier, OrbSkinDef, OrbSkinId, Palette } from './types';
+
+/** Logical playfield horizontal span; rings spawn cleanly inside this corridor */
+export const WORLD_WIDTH = 420;
+export const MAX_RING_X = 112;
+export const OUT_OF_BOUNDS_X = 275;
+
+/** Core orb & launch feel */
+export const ORB_RADIUS = 9.5;
+export const LAUNCH_SPEED = 780;
+export const SNAP_EASE_DURATION = 0.095;
+
+/** Capture forgiveness, graze & fever multipliers */
+export const BASE_CAPTURE_MULTIPLIER = 1.24;
+export const FEVER_CAPTURE_MULTIPLIER = 1.38;
+export const PERFECT_RATIO = 0.42;
+export const GRAZE_MARGIN = 19;
+export const FEVER_STREAK_THRESHOLD = 3;
+export const MAX_COMBO_MULTIPLIER = 5;
+
+/** Restart lockout after crash so accidental frantic taps don't skip Game Over */
+export const GAMEOVER_LOCKOUT_SECONDS = 0.36;
+export const HITSTOP_CRASH_SECONDS = 0.065;
+export const HITSTOP_PERFECT_SECONDS = 0.025;
+
+/** Special ring accent colors */
+export const TURBO_RING_COLOR = '#ff9f1c';
+export const GLITCH_RING_COLOR = '#c77dff';
+export const WARP_RING_COLOR = '#2dff9b';
+export const GRAVITY_WELL_COLOR = '#9d4edd';
+
+/** Visual neon palettes cycling every 10 points */
+export const PALETTES: readonly Palette[] = [
+  {
+    name: 'Cyber Cyan',
+    bgTop: '#040714',
+    bgBottom: '#0b1026',
+    grid: 'rgba(56, 242, 255, 0.06)',
+    primary: '#38f2ff',
+    secondary: '#7c5cff',
+    accent: '#ff3ef2',
+    danger: '#ff3864',
+  },
+  {
+    name: 'Neon Magenta',
+    bgTop: '#0d0418',
+    bgBottom: '#1a092c',
+    grid: 'rgba(255, 79, 216, 0.065)',
+    primary: '#ff4fd8',
+    secondary: '#38f2ff',
+    accent: '#ffe156',
+    danger: '#ff3855',
+  },
+  {
+    name: 'Solar Pulse',
+    bgTop: '#140804',
+    bgBottom: '#231008',
+    grid: 'rgba(255, 184, 48, 0.06)',
+    primary: '#ffb830',
+    secondary: '#ff5d73',
+    accent: '#38f2ff',
+    danger: '#ff2e4c',
+  },
+  {
+    name: 'Emerald Matrix',
+    bgTop: '#03120d',
+    bgBottom: '#072219',
+    grid: 'rgba(45, 255, 155, 0.06)',
+    primary: '#2dff9b',
+    secondary: '#00d9ff',
+    accent: '#ffe156',
+    danger: '#ff3864',
+  },
+  {
+    name: 'Hyper Violet',
+    bgTop: '#090419',
+    bgBottom: '#160a33',
+    grid: 'rgba(168, 107, 255, 0.065)',
+    primary: '#a86bff',
+    secondary: '#38f2ff',
+    accent: '#ffe156',
+    danger: '#ff3864',
+  },
+];
+
+export const FEVER_COLOR = '#ffe156';
+export const FEVER_GLOW = '#ff8c2e';
+
+/** Round-by-round mechanic milestones (every 10 points) */
+export const TIER_LABELS: readonly string[] = [
+  'STATIC ORBITS',
+  'MOVING ORBITS',
+  'SPECIAL RINGS',
+  'LASER GATES',
+  'GRAVITY WELLS',
+  'OVERDRIVE',
+];
+
+/** Unlockable neon orb skins with distinct balanced playstyle perks */
+export const ORB_SKINS: readonly OrbSkinDef[] = [
+  {
+    id: 'pulse',
+    name: 'PULSE',
+    perkTitle: 'PRECISION',
+    perkDesc: '+12% wider Perfect bullseye core',
+    unlockHint: 'Default',
+    coreColor: '#38f2ff',
+    trailColor: '#38f2ff',
+    perks: {
+      perfectRadiusMult: 1.12,
+      captureRadiusMult: 1.0,
+      launchSpeedMult: 1.0,
+      feverThreshold: FEVER_STREAK_THRESHOLD,
+      decayMult: 1.0,
+      grazeMarginBonus: 0,
+      grazePointBonus: 0,
+      hazardForgiveness: 0,
+      shardWarpBonus: 0,
+      startWithShield: false,
+    },
+    isUnlocked: () => true,
+  },
+  {
+    id: 'solar',
+    name: 'SOLAR',
+    perkTitle: 'BLAZE',
+    perkDesc: 'Fever at 2× Perfects & +6% shot speed',
+    unlockHint: 'Reach 15 pts',
+    coreColor: '#ff9f1c',
+    trailColor: '#ff4d6d',
+    perks: {
+      perfectRadiusMult: 1.0,
+      captureRadiusMult: 1.0,
+      launchSpeedMult: 1.06,
+      feverThreshold: 2,
+      decayMult: 1.0,
+      grazeMarginBonus: 0,
+      grazePointBonus: 0,
+      hazardForgiveness: 0,
+      shardWarpBonus: 0,
+      startWithShield: false,
+    },
+    isUnlocked: (s) => Math.max(s.bestScore, s.dailyBestScore) >= 15,
+  },
+  {
+    id: 'ghost',
+    name: 'GHOST',
+    perkTitle: 'PHASE',
+    perkDesc: '+15% orbit time, slimmer hitbox & bonus Graze',
+    unlockHint: '4× Perfect Streak',
+    coreColor: '#e0fbfc',
+    trailColor: '#72efdd',
+    perks: {
+      perfectRadiusMult: 1.0,
+      captureRadiusMult: 1.0,
+      launchSpeedMult: 1.0,
+      feverThreshold: FEVER_STREAK_THRESHOLD,
+      decayMult: 1.15,
+      grazeMarginBonus: 8,
+      grazePointBonus: 1,
+      hazardForgiveness: 1.5,
+      shardWarpBonus: 0,
+      startWithShield: false,
+    },
+    isUnlocked: (s) => s.bestStreak >= 4,
+  },
+  {
+    id: 'prism',
+    name: 'PRISM',
+    perkTitle: 'HYPER',
+    perkDesc: 'Start with Shield, +10% halo & +2 Shard/Warp pts',
+    unlockHint: 'Reach 40 pts',
+    coreColor: '#ff3ef2',
+    trailColor: '#38f2ff',
+    perks: {
+      perfectRadiusMult: 1.0,
+      captureRadiusMult: 1.1,
+      launchSpeedMult: 1.0,
+      feverThreshold: FEVER_STREAK_THRESHOLD,
+      decayMult: 1.0,
+      grazeMarginBonus: 0,
+      grazePointBonus: 0,
+      hazardForgiveness: 0,
+      shardWarpBonus: 2,
+      startWithShield: true,
+    },
+    isUnlocked: (s) => Math.max(s.bestScore, s.dailyBestScore) >= 40,
+  },
+];
+
+export function getSkinDef(id: OrbSkinId): OrbSkinDef {
+  return ORB_SKINS.find((s) => s.id === id) ?? ORB_SKINS[0];
+}
+
+export function getTierForScore(score: number): number {
+  return Math.floor(Math.max(0, score) / 10);
+}
+
+export function getTierLabel(tier: number): string {
+  if (tier < TIER_LABELS.length) return TIER_LABELS[tier];
+  return `OVERDRIVE +${tier - TIER_LABELS.length + 1}`;
+}
+
+export function getPaletteForScore(score: number): Palette {
+  const tier = getTierForScore(score) % PALETTES.length;
+  return PALETTES[tier];
+}
+
+export function getMedalForScore(score: number): MedalTier {
+  if (score >= 100) return 'prism';
+  if (score >= 50) return 'gold';
+  if (score >= 25) return 'silver';
+  if (score >= 10) return 'bronze';
+  return 'none';
+}
+
+export function getTodayDateString(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** Deterministic PRNG seeded from a string (used for Daily Challenge mode) */
+export function createSeededRngFromString(seedStr: string): () => number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return () => {
+    h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+    return h / 0xffffffff;
+  };
+}
