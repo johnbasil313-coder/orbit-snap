@@ -126,6 +126,8 @@ export interface EngineOptions {
   enableStartInputGuard?: boolean;
   /** Custom start/retry guard duration in seconds (defaults to START_INPUT_GUARD_SECONDS = 0.40s) */
   startInputGuardSeconds?: number;
+  /** When true, handleTap() on title never starts a run; only explicit startSelectedMode/startRunInMode can start */
+  requireExplicitPlayStart?: boolean;
 }
 
 export function createCourseRng(seed: string): () => number {
@@ -233,6 +235,7 @@ export class OrbitSnapEngine {
   private enableFirstRunRecovery: boolean;
   private enableStartInputGuard: boolean;
   private startInputGuardSeconds: number;
+  private requireExplicitPlayStart: boolean;
   private baseRng: () => number;
   private rng: () => number;
   private pickupRng: () => number;
@@ -253,6 +256,7 @@ export class OrbitSnapEngine {
     this.enableFirstRunRecovery = options.enableFirstRunRecovery ?? this.persist;
     this.enableStartInputGuard = options.enableStartInputGuard ?? this.persist;
     this.startInputGuardSeconds = options.startInputGuardSeconds ?? START_INPUT_GUARD_SECONDS;
+    this.requireExplicitPlayStart = options.requireExplicitPlayStart ?? this.persist;
     this.stats = this.persist ? loadStats() : makeDefaultStats(this.todayFn());
 
     this.initStars();
@@ -483,6 +487,18 @@ export class OrbitSnapEngine {
     this.stats.totalRuns += 1;
     if (this.persist) saveStats(this.stats);
     this.resetWorld('playing');
+  }
+
+  /** Explicitly starts a run in the currently selected mode (Endless, Daily, or queued Challenge) */
+  public startSelectedMode(): void {
+    if (this.mode === 'challenge' && this.activeChallenge) {
+      this.paused = false;
+      this.stats.totalRuns += 1;
+      if (this.persist) saveStats(this.stats);
+      this.resetWorld('playing');
+      return;
+    }
+    this.startRunInMode(this.mode === 'daily' ? 'daily' : 'endless');
   }
 
   public selectSkin(skin: OrbSkinId): boolean {
@@ -885,6 +901,9 @@ export class OrbitSnapEngine {
     }
 
     if (this.phase === 'title') {
+      if (this.requireExplicitPlayStart) {
+        return;
+      }
       this.phase = 'playing';
       this.stats.totalRuns += 1;
       this.startGuardTimer = this.enableStartInputGuard ? this.startInputGuardSeconds : 0;

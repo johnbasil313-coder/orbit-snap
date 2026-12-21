@@ -83,6 +83,7 @@ const activeOrbName = mustGet<HTMLElement>('active-orb-name');
 const activeOrbDesc = mustGet<HTMLSpanElement>('active-orb-desc');
 const playBtn = mustGet<HTMLButtonElement>('play-btn');
 const homeDailyBtn = mustGet<HTMLButtonElement>('home-daily-btn');
+const homeDailyLabel = mustGet<HTMLSpanElement>('home-daily-label');
 const homeChallengeBtn = mustGet<HTMLButtonElement>('home-challenge-btn');
 const shopOpenBtn = mustGet<HTMLButtonElement>('shop-open-btn');
 
@@ -188,7 +189,7 @@ const gameoverTop3Btn = mustGet<HTMLButtonElement>('gameover-top3-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
 const shareToast = mustGet<HTMLParagraphElement>('share-toast');
 
-const engine = new OrbitSnapEngine();
+const engine = new OrbitSnapEngine({ requireExplicitPlayStart: true });
 const renderer = new OrbitSnapRenderer(canvas);
 const perfMonitor = new PerformanceMonitor();
 const haptics = new HapticsManager();
@@ -228,6 +229,12 @@ let selectedDailyRecordDate = engine.stats.dailyDate;
 
 let runStartedFromRetry = false;
 let trackedCurrentRun = false;
+/** Brief guard when returning from modals/pause/gameover to title so rapid double-taps cannot fall through onto PLAY */
+let titlePlayGuardUntil = 0;
+
+function armTitlePlayGuard(ms = 300): void {
+  titlePlayGuardUntil = performance.now() + ms;
+}
 
 const FAIL_LABELS: Record<FailReason, string> = {
   too_early: 'TOO EARLY',
@@ -330,7 +337,11 @@ function showProgressToast(message: string, isWarn = false): void {
 }
 
 function setActiveModal(modal: ActiveModal): void {
+  const wasOpen = activeModal !== 'none';
   activeModal = modal;
+  if (wasOpen && modal === 'none' && engine.phase === 'title') {
+    armTitlePlayGuard(280);
+  }
   shopOverlay.classList.toggle('hidden', modal !== 'shop');
   recordsOverlay.classList.toggle('hidden', modal !== 'records');
   challengeOverlay.classList.toggle('hidden', modal !== 'challenge');
@@ -531,7 +542,9 @@ function renderActiveOrbSummary(): void {
   activeOrbDesc.textContent =
     engine.mode === 'challenge'
       ? 'Fair Play: neutral physics in Challenge'
-      : skin.perkDesc;
+      : engine.mode === 'daily'
+        ? 'Fair Play: neutral physics in Daily'
+        : skin.perkDesc;
 }
 
 function renderShopModal(): void {
@@ -1129,12 +1142,34 @@ function syncUI(snap: GameSnapshot): void {
   }
 
   if (snap.mode === 'challenge' && snap.challenge) {
-    titleChallengeBanner.classList.remove('hidden');
+    titleChallengeBanner.classList.remove('hidden', 'daily-mode');
     titleChallengeText.textContent = `⚔️ VS ${snap.challenge.challengerName} • BEAT ${snap.challenge.targetScore}`;
-    playBtn.textContent = 'START CHALLENGE';
+    titleChallengeExit.textContent = '✕';
+    titleChallengeExit.setAttribute('aria-label', 'Cancel challenge and switch to Endless');
+    playBtn.textContent = 'PLAY CHALLENGE';
+    playBtn.classList.remove('daily-mode');
+    homeDailyBtn.classList.remove('active');
+    homeDailyBtn.setAttribute('aria-pressed', 'false');
+    homeDailyLabel.textContent = 'DAILY';
+  } else if (snap.mode === 'daily') {
+    titleChallengeBanner.classList.remove('hidden');
+    titleChallengeBanner.classList.add('daily-mode');
+    titleChallengeText.textContent = `☀ DAILY MODE • ${snap.dailyDate}`;
+    titleChallengeExit.textContent = 'ENDLESS ✕';
+    titleChallengeExit.setAttribute('aria-label', 'Switch back to Endless mode');
+    playBtn.textContent = 'PLAY DAILY';
+    playBtn.classList.add('daily-mode');
+    homeDailyBtn.classList.add('active');
+    homeDailyBtn.setAttribute('aria-pressed', 'true');
+    homeDailyLabel.textContent = 'DAILY ✓';
   } else {
     titleChallengeBanner.classList.add('hidden');
+    titleChallengeBanner.classList.remove('daily-mode');
     playBtn.textContent = 'PLAY';
+    playBtn.classList.remove('daily-mode');
+    homeDailyBtn.classList.remove('active');
+    homeDailyBtn.setAttribute('aria-pressed', 'false');
+    homeDailyLabel.textContent = 'DAILY';
   }
 
   // Game over screen
@@ -1459,9 +1494,10 @@ window.addEventListener('pointerdown', unlockAudio, { passive: true });
 window.addEventListener('click', unlockAudio, { passive: true });
 window.addEventListener('touchend', unlockAudio, { passive: true });
 
-// Unified zero-latency tap input
+// Unified zero-latency tap input (strictly guarded on title — ONLY PLAY button may start a run)
 function onPrimaryAction(fromRetryControl = false): void {
   if (isAnyModalOpen()) return;
+  if (engine.phase === 'title') return;
   sound.unlock();
   if (engine.phase === 'gameover') {
     if (!engine.getSnapshot().canRestart) return;
@@ -1478,29 +1514,29 @@ function onPrimaryAction(fromRetryControl = false): void {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
+  if (engine.phase !== 'playing' || engine.paused || isAnyModalOpen()) return;
   e.preventDefault();
   onPrimaryAction();
 });
 
-// Home Dock buttons
+// Home Dock buttons (ONLY deliberate activation of PLAY starts a run from Title)
 playBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 playBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  if (isAnyModalOpen()) return;
+  if (isAnyModalOpen() || engine.phase !== 'title') return;
+  if (performance.now() < titlePlayGuardUntil) return;
   sound.unlock();
-  if (engine.mode === 'challenge' && engine.activeChallenge) {
-    engine.handleTap();
-  } else {
-    engine.startRunInMode('endless');
-  }
+  engine.startSelectedMode();
 });
 
 homeDailyBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 homeDailyBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  if (isAnyModalOpen()) return;
+  if (isAnyModalOpen() || engine.phase !== 'title') return;
   sound.unlock();
-  engine.startRunInMode('daily');
+  // Select Daily mode only (never auto-start); clicking again switches cleanly back to Endless
+  const nextMode = engine.mode === 'daily' ? 'endless' : 'daily';
+  engine.setMode(nextMode);
 });
 
 homeChallengeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1543,6 +1579,9 @@ progressCloseBtn.addEventListener('click', (e) => {
 
 progressOverlay.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
+});
+progressOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
   if (e.target === progressOverlay) setActiveModal('none');
 });
 
@@ -1579,7 +1618,11 @@ shopOpenBtn.addEventListener('click', (e) => {
 titleChallengeExit.addEventListener('pointerdown', (e) => e.stopPropagation());
 titleChallengeExit.addEventListener('click', (e) => {
   e.stopPropagation();
-  engine.exitChallenge();
+  if (engine.mode === 'challenge') {
+    engine.exitChallenge();
+  } else if (engine.mode === 'daily') {
+    engine.setMode('endless');
+  }
 });
 
 // Allow tapping anywhere on the gameover backdrop (outside buttons/card) to retry cleanly
@@ -1636,6 +1679,7 @@ pauseMenuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 pauseMenuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   trackedCurrentRun = false;
+  armTitlePlayGuard(320);
   engine.resetWorld('title');
 });
 
@@ -1655,6 +1699,9 @@ shopCloseBtn.addEventListener('click', (e) => {
 });
 
 shopOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+});
+shopOverlay.addEventListener('click', (e) => {
   e.stopPropagation();
   if (e.target === shopOverlay) setActiveModal('none');
 });
@@ -1706,6 +1753,9 @@ recordsCloseBtn.addEventListener('click', (e) => {
 
 recordsOverlay.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
+});
+recordsOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
   if (e.target === recordsOverlay) setActiveModal('none');
 });
 
@@ -1744,6 +1794,9 @@ challengeCloseBtn.addEventListener('click', (e) => {
 
 challengeOverlay.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
+});
+challengeOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
   if (e.target === challengeOverlay) setActiveModal('none');
 });
 
@@ -1769,6 +1822,9 @@ analyticsCloseBtn.addEventListener('click', (e) => {
 });
 
 analyticsOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+});
+analyticsOverlay.addEventListener('click', (e) => {
   e.stopPropagation();
   if (e.target === analyticsOverlay) setActiveModal('none');
 });
@@ -1842,6 +1898,7 @@ menuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 menuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.unlock();
+  armTitlePlayGuard(320);
   if (engine.mode === 'challenge') {
     engine.exitChallenge();
   } else {
@@ -1945,8 +2002,30 @@ window.addEventListener('keydown', (e) => {
   }
   if (isAnyModalOpen()) return;
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
-    e.preventDefault();
-    onPrimaryAction();
+    // On Title screen, global keyboard shortcuts NEVER start a run (keeps native Enter/Space on focused PLAY accessible)
+    if (engine.phase === 'title') {
+      return;
+    }
+    if (engine.phase === 'playing') {
+      if (engine.paused) return;
+      e.preventDefault();
+      onPrimaryAction();
+      return;
+    }
+    if (engine.phase === 'gameover') {
+      // Allow native Enter/Space activation when another gameover button (e.g. HOME, SHARE, TOP 3) is focused
+      if (
+        (e.code === 'Space' || e.code === 'Enter') &&
+        activeEl &&
+        activeEl.tagName === 'BUTTON' &&
+        activeEl !== retryBtn
+      ) {
+        return;
+      }
+      e.preventDefault();
+      onPrimaryAction(true);
+      return;
+    }
   } else if (e.code === 'KeyR' && engine.phase === 'gameover') {
     e.preventDefault();
     onPrimaryAction(true);

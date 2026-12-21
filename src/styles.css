@@ -529,6 +529,11 @@ body {
   letter-spacing: 0.16em;
 }
 
+.home-play-btn.daily-mode {
+  background: linear-gradient(135deg, #ffe156 0%, #ff9f1c 52%, #38f2ff 100%);
+  box-shadow: 0 10px 28px rgba(255, 193, 61, 0.34);
+}
+
 .home-action-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -563,6 +568,33 @@ body {
 .home-sub-btn.shop-accent {
   border-color: rgba(255, 225, 86, 0.42);
   color: #fff3b0;
+}
+
+.home-sub-btn.active {
+  border-color: rgba(255, 225, 86, 0.85);
+  background: rgba(255, 225, 86, 0.18);
+  color: #fff5bf;
+  box-shadow: 0 0 16px rgba(255, 225, 86, 0.24);
+}
+
+.home-sub-btn.active .home-sub-icon {
+  color: var(--gold);
+}
+
+.title-challenge-banner.daily-mode {
+  border-color: rgba(255, 225, 86, 0.6);
+  background: rgba(255, 225, 86, 0.14);
+  color: #fff3b0;
+}
+
+.title-challenge-banner.daily-mode .chip-close-btn {
+  width: auto;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
 }
 
 .home-sub-icon {

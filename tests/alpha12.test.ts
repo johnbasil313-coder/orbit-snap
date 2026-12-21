@@ -376,4 +376,95 @@ describe('Orbit Snap Alpha 1.2 — Migrations, Progression, Missions, Privacy & 
       expect(rivalEngine.rings[1].baseY).toBeCloseTo(engine.rings[1].baseY, 3);
     }
   });
+
+  it('guards title screen centrally so only explicit PLAY starts Endless, Daily, or Challenge runs while preserving in-run tap, pause, and retry', () => {
+    const engine = new OrbitSnapEngine({
+      persist: false,
+      requireExplicitPlayStart: true,
+      enableStartInputGuard: true,
+      todayFn: () => '2026-12-21',
+    });
+    engine.stats.firstRunRecoveryUsed = true;
+
+    // 1. On Title (Endless): handleTap() must NEVER start a run
+    expect(engine.phase).toBe('title');
+    expect(engine.mode).toBe('endless');
+    engine.handleTap();
+    engine.handleTap();
+    expect(engine.phase).toBe('title');
+    expect(engine.stats.totalRuns).toBe(0);
+
+    // 2. Selecting Daily switches mode ONLY without starting a run
+    engine.setMode('daily');
+    expect(engine.phase).toBe('title');
+    expect(engine.mode).toBe('daily');
+    engine.handleTap();
+    expect(engine.phase).toBe('title');
+    expect(engine.stats.totalRuns).toBe(0);
+
+    // Switching back to Endless stays on title without starting
+    engine.setMode('endless');
+    expect(engine.phase).toBe('title');
+    expect(engine.mode).toBe('endless');
+
+    // Selecting Daily again and pressing PLAY (startSelectedMode) starts Daily run
+    engine.setMode('daily');
+    engine.startSelectedMode();
+    expect(engine.phase).toBe('playing');
+    expect(engine.mode).toBe('daily');
+    expect(engine.stats.totalRuns).toBe(1);
+
+    // 3. In-run instant tap launches after start guard; pause/resume stays safe
+    for (let s = 0; s < 25; s++) engine.update(0.02);
+    engine.pause();
+    expect(engine.paused).toBe(true);
+    engine.resume();
+    expect(engine.paused).toBe(false);
+    expect(engine.orb.mode).toBe('orbit');
+    for (let s = 0; s < 25; s++) engine.update(0.02);
+    engine.handleTap();
+    expect(engine.orb.mode).toBe('flying');
+
+    // 4. Returning to Home re-engages title guard against rapid taps
+    engine.resetWorld('title');
+    expect(engine.phase).toBe('title');
+    const runsAtHome = engine.stats.totalRuns;
+    engine.handleTap();
+    engine.handleTap();
+    expect(engine.phase).toBe('title');
+    expect(engine.stats.totalRuns).toBe(runsAtHome);
+
+    // 5. Loading a Challenge waits on Title until explicit PLAY (startSelectedMode)
+    const token = encodeChallengeToken({
+      seed: 'hotfix-seed-121',
+      challengerName: 'Basil',
+      score: 7,
+      timeline: [
+        { ringIndex: 0, x: 0, y: 0, t: 0 },
+        { ringIndex: 1, x: 20, y: -200, t: 0.9 },
+      ],
+    });
+    const decoded = decodeChallengeToken(token);
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      engine.startChallenge(decoded.data, 'title');
+      expect(engine.phase).toBe('title');
+      expect(engine.mode).toBe('challenge');
+      engine.handleTap();
+      expect(engine.phase).toBe('title'); // Still waiting for PLAY!
+
+      engine.startSelectedMode();
+      expect(engine.phase).toBe('playing');
+      expect(engine.mode).toBe('challenge');
+      expect(engine.activeChallenge?.challengerName).toBe('Basil');
+
+      // Explicit retry on gameover still works after lockout
+      crashImmediately(engine);
+      expect(engine.phase).toBe('gameover');
+      for (let s = 0; s < 25; s++) engine.update(0.02);
+      engine.handleTap();
+      expect(engine.phase).toBe('playing');
+      expect(engine.mode).toBe('challenge');
+    }
+  });
 });
