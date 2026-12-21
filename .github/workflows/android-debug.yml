@@ -30,21 +30,8 @@ jobs:
           npm test
           npm run build
 
-      - name: Install Capacitor & scaffold Android project
-        run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android @capacitor/app @capacitor/haptics @capacitor/status-bar
-          npx cap add android
-          cp android-template/MainActivity.java android/app/src/main/java/com/orbitsnap/game/MainActivity.java
-          node -e '
-            const fs = require("fs");
-            const p = "android/app/src/main/AndroidManifest.xml";
-            let xml = fs.readFileSync(p, "utf8");
-            const snippet = fs.readFileSync("android-template/AndroidManifest.deep-links.xml", "utf8");
-            xml = xml.replace("android:name=\".MainActivity\"", "android:name=\".MainActivity\" android:screenOrientation=\"portrait\" android:hardwareAccelerated=\"true\"");
-            xml = xml.replace("</activity>", snippet + "\n        </activity>");
-            fs.writeFileSync(p, xml);
-          '
-          npx cap sync android
+      - name: Sync committed Capacitor Android project
+        run: npx cap sync android
 
       - name: Assemble Android Debug APK
         working-directory: android

@@ -250,7 +250,7 @@ export function decodeChallengeToken(token: string): ChallengeParseResult {
   };
 }
 
-/** Builds a web shareable URL and a native deep link URL for Android/iOS */
+/** Builds a web shareable URL (/challenge/<token> matching Android App Links) and a native deep link URL */
 export function buildChallengeUrls(
   token: string,
   baseOrigin?: string
@@ -260,7 +260,7 @@ export function buildChallengeUrls(
       ? baseOrigin.replace(/\/+$/, '')
       : CHALLENGE_WEB_ORIGIN;
   return {
-    webUrl: `${origin}/?challenge=${encodeURIComponent(token)}`,
+    webUrl: `${origin}/challenge/${encodeURIComponent(token)}`,
     deepLinkUrl: `${CHALLENGE_APP_SCHEME}://challenge/${encodeURIComponent(token)}`,
   };
 }

@@ -455,7 +455,7 @@ export class OrbitSnapEngine {
     this.freeRecoveryAvailable =
       this.enableFirstRunRecovery &&
       !this.stats.firstRunRecoveryUsed &&
-      this.mode !== 'challenge';
+      this.mode === 'endless';
     this.shotHistory = [];
     this.runElapsed = 0;
     this.runGhostTimeline = [{ ringIndex: 0, x: 0, y: 0, t: 0 }];

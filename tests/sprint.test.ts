@@ -145,6 +145,21 @@ describe('First 15 Seconds Onboarding & Aim Feedback', () => {
     stepUntilLandedOrDead(engine, 200);
     expect(engine.phase).toBe('gameover');
     expect(engine.failReason).toBe('too_late');
+
+    // Daily Challenge must NOT grant first-run free recovery so Daily competition stays strictly fair
+    const dailyEngine = new OrbitSnapEngine({
+      rng: createSeededRng(506),
+      persist: false,
+      enableFirstRunRecovery: true,
+    });
+    dailyEngine.setMode('daily');
+    dailyEngine.handleTap();
+    expect(dailyEngine.getSnapshot().freeRecoveryAvailable).toBe(false);
+    const dc = dailyEngine.getCurrentRing();
+    dailyEngine.orb.angle = dc.direction === 1 ? 0 : Math.PI;
+    dailyEngine.handleTap();
+    stepUntilLandedOrDead(dailyEngine, 200);
+    expect(dailyEngine.phase).toBe('gameover');
   });
 
   it('freezes physics, ring decay, and run clock cleanly while paused and resumes smoothly', () => {
@@ -270,10 +285,13 @@ describe('Challenge a Friend with Ghost & Anti-Tamper', () => {
     });
 
     const { webUrl, deepLinkUrl } = buildChallengeUrls(token, 'https://orbit-snap-nine.vercel.app');
+    expect(webUrl).toBe(`https://orbit-snap-nine.vercel.app/challenge/${encodeURIComponent(token)}`);
+    expect(deepLinkUrl).toBe(`orbitsnap://challenge/${encodeURIComponent(token)}`);
     expect(extractChallengeTokenFromUrl(webUrl)).toBe(token);
     expect(extractChallengeTokenFromUrl(deepLinkUrl)).toBe(token);
+    // Legacy /?challenge= query links remain supported for backward compatibility
     expect(
-      extractChallengeTokenFromUrl(`https://orbit-snap-nine.vercel.app/challenge/${token}`)
+      extractChallengeTokenFromUrl(`https://orbit-snap-nine.vercel.app/?challenge=${encodeURIComponent(token)}`)
     ).toBe(token);
 
     const decoded = decodeChallengeToken(token);
