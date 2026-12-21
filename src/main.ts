@@ -1,4 +1,5 @@
 import './styles.css';
+import { SimulatedRewardedAdController, type SimulatedAdPlacement } from './game/ads';
 import { GameplayAnalytics } from './game/analytics';
 import { SoundEngine } from './game/audio';
 import {
@@ -10,11 +11,27 @@ import {
 import {
   AIM_ASSIST_JUMP_COUNT,
   CHRONO_DURATION_JUMPS,
-  ORB_SKINS,
   SHOP_AUDIO_THEMES,
-  SHOP_TRAILS,
-  getSkinDef,
 } from './game/constants';
+import { renderShopPreviewFrame } from './game/cosmeticRenderer';
+import {
+  ALL_ORBS,
+  ALL_TRAILS,
+  DAILY_AD_BONUS_SHARDS,
+  LEGENDARY_SET,
+  ORB_RENTAL_COST,
+  PROFILE_FRAMES,
+  TRAIL_COLORS,
+  getAnyOrbDef,
+  getAnyTrailDef,
+  getEffectiveOrbId,
+  getEffectiveTrailId,
+  getProfileFrameDef,
+  getTrailColorDef,
+  getTrailProgressText,
+  isOrbPermanentlyUnlocked,
+  isTrailPermanentlyUnlocked,
+} from './game/cosmetics';
 import { OrbitSnapEngine } from './game/engine';
 import { HapticsManager } from './game/haptics';
 import { initNativeBridge } from './game/native';
@@ -29,7 +46,15 @@ import {
 } from './game/progression';
 import { OrbitSnapRenderer } from './game/renderer';
 import { deliverShareOrCopy, formatShareCard, formatShotGrid } from './game/share';
-import type { FailReason, GameSnapshot, LeaderboardEntry, MedalTier } from './game/types';
+import type {
+  FailReason,
+  GameSnapshot,
+  LeaderboardEntry,
+  MedalTier,
+  OrbSkinId,
+  TrailColorId,
+  TrailStyleId,
+} from './game/types';
 
 function mustGet<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -39,6 +64,7 @@ function mustGet<T extends HTMLElement>(id: string): T {
 
 const canvas = mustGet<HTMLCanvasElement>('game-canvas');
 const hudBestPill = mustGet<HTMLButtonElement>('hud-best-pill');
+const hudBestMode = mustGet<HTMLSpanElement>('hud-best-mode');
 const hudBest = mustGet<HTMLSpanElement>('hud-best');
 const hudShardPill = mustGet<HTMLDivElement>('hud-shard-pill');
 const hudShards = mustGet<HTMLSpanElement>('hud-shards');
@@ -69,6 +95,7 @@ const iconSoundOn = mustGet<HTMLElement>('icon-sound-on');
 const iconSoundOff = mustGet<HTMLElement>('icon-sound-off');
 
 const titleOverlay = mustGet<HTMLElement>('title-overlay');
+const titleBlock = titleOverlay.querySelector('.title-block') as HTMLElement;
 const titleChallengeBanner = mustGet<HTMLDivElement>('title-challenge-banner');
 const titleChallengeText = mustGet<HTMLSpanElement>('title-challenge-text');
 const titleChallengeExit = mustGet<HTMLButtonElement>('title-challenge-exit');
@@ -95,25 +122,46 @@ const pauseMenuBtn = mustGet<HTMLButtonElement>('pause-menu-btn');
 const shopOverlay = mustGet<HTMLElement>('shop-overlay');
 const shopCloseBtn = mustGet<HTMLButtonElement>('shop-close-btn');
 const shopShardsEl = mustGet<HTMLSpanElement>('shop-shards');
+const shopPreviewCanvas = mustGet<HTMLCanvasElement>('shop-preview-canvas');
+const shopPreviewCtx = shopPreviewCanvas.getContext('2d');
+const shopPreviewLabel = mustGet<HTMLSpanElement>('shop-preview-label');
+const shopTrialChip = mustGet<HTMLSpanElement>('shop-trial-chip');
+const shopDailyBonusSub = mustGet<HTMLSpanElement>('shop-daily-bonus-sub');
+const shopDailyBonusBtn = mustGet<HTMLButtonElement>('shop-daily-bonus-btn');
 const shopToast = mustGet<HTMLParagraphElement>('shop-toast');
 const shopTabOrbs = mustGet<HTMLButtonElement>('shop-tab-orbs');
 const shopTabTrails = mustGet<HTMLButtonElement>('shop-tab-trails');
+const shopTabStyle = mustGet<HTMLButtonElement>('shop-tab-style');
 const shopTabMusic = mustGet<HTMLButtonElement>('shop-tab-music');
 const shopPanelOrbs = mustGet<HTMLDivElement>('shop-panel-orbs');
 const shopPanelTrails = mustGet<HTMLDivElement>('shop-panel-trails');
+const shopPanelStyle = mustGet<HTMLDivElement>('shop-panel-style');
 const shopPanelMusic = mustGet<HTMLDivElement>('shop-panel-music');
 const shopOrbsList = mustGet<HTMLDivElement>('shop-orbs-list');
 const shopTrailsList = mustGet<HTMLDivElement>('shop-trails-list');
+const shopLegendaryBox = mustGet<HTMLDivElement>('shop-legendary-box');
+const shopColorsList = mustGet<HTMLDivElement>('shop-colors-list');
+const shopFramesList = mustGet<HTMLDivElement>('shop-frames-list');
 const shopAudioList = mustGet<HTMLDivElement>('shop-audio-list');
 
 const recordsOverlay = mustGet<HTMLElement>('records-overlay');
 const recordsCloseBtn = mustGet<HTMLButtonElement>('records-close-btn');
 const recordsTabEndless = mustGet<HTMLButtonElement>('records-tab-endless');
+const recordsTabRevived = mustGet<HTMLButtonElement>('records-tab-revived');
 const recordsTabDaily = mustGet<HTMLButtonElement>('records-tab-daily');
 const recordsDailyDateRow = mustGet<HTMLDivElement>('records-daily-date-row');
 const recordsDateSelect = mustGet<HTMLSelectElement>('records-date-select');
 const recordsList = mustGet<HTMLDivElement>('records-list');
 const pbCuesToggleBtn = mustGet<HTMLButtonElement>('pb-cues-toggle-btn');
+
+const simAdOverlay = mustGet<HTMLElement>('sim-ad-overlay');
+const simAdTitle = mustGet<HTMLHeadingElement>('sim-ad-title');
+const simAdRewardDesc = mustGet<HTMLParagraphElement>('sim-ad-reward-desc');
+const simAdProgressFill = mustGet<HTMLDivElement>('sim-ad-progress-fill');
+const simAdStatus = mustGet<HTMLParagraphElement>('sim-ad-status');
+const simAdClaimBtn = mustGet<HTMLButtonElement>('sim-ad-claim-btn');
+const simAdCancelBtn = mustGet<HTMLButtonElement>('sim-ad-cancel-btn');
+const simAdFailBtn = mustGet<HTMLButtonElement>('sim-ad-fail-btn');
 
 const challengeOverlay = mustGet<HTMLElement>('challenge-overlay');
 const challengeCloseBtn = mustGet<HTMLButtonElement>('challenge-close-btn');
@@ -141,9 +189,23 @@ const failTipEl = mustGet<HTMLParagraphElement>('fail-tip');
 const challengeResultBanner = mustGet<HTMLDivElement>('challenge-result-banner');
 const challengeResultTitle = mustGet<HTMLSpanElement>('challenge-result-title');
 const challengeResultScores = mustGet<HTMLSpanElement>('challenge-result-scores');
+const secondChanceOverlay = mustGet<HTMLElement>('second-chance-overlay');
+const scChancesBadge = mustGet<HTMLSpanElement>('sc-chances-badge');
+const scScoreEl = mustGet<HTMLSpanElement>('sc-score');
+const scRoundEl = mustGet<HTMLDivElement>('sc-round');
+const scMilestoneGapEl = mustGet<HTMLDivElement>('sc-milestone-gap');
+const scShardsEl = mustGet<HTMLElement>('sc-shards');
+const scRemainingEl = mustGet<HTMLElement>('sc-remaining');
+const scAdBtn = mustGet<HTMLButtonElement>('sc-ad-btn');
+const scShardsBtn = mustGet<HTMLButtonElement>('sc-shards-btn');
+const scRetryBtn = mustGet<HTMLButtonElement>('sc-retry-btn');
+const scFinishBtn = mustGet<HTMLButtonElement>('sc-finish-btn');
+
 const finalScoreEl = mustGet<HTMLDivElement>('final-score');
 const newBestTag = mustGet<HTMLDivElement>('new-best-tag');
 const rankBadge = mustGet<HTMLDivElement>('rank-badge');
+const classicSavedTag = mustGet<HTMLDivElement>('classic-saved-tag');
+const doubleShardsBtn = mustGet<HTMLButtonElement>('double-shards-btn');
 const medalRow = mustGet<HTMLDivElement>('medal-row');
 const medalBadge = mustGet<HTMLSpanElement>('medal-badge');
 const medalLabel = mustGet<HTMLSpanElement>('medal-label');
@@ -164,6 +226,7 @@ const runProgressChips = mustGet<HTMLDivElement>('run-progress-chips');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
 
 const progressOverlay = mustGet<HTMLElement>('progress-overlay');
+const progressHeroBox = progressOverlay.querySelector('.progress-hero-box') as HTMLElement;
 const progressCloseBtn = mustGet<HTMLButtonElement>('progress-close-btn');
 const progressLevelPill = mustGet<HTMLSpanElement>('progress-level-pill');
 const progressTitleText = mustGet<HTMLSpanElement>('progress-title-text');
@@ -190,10 +253,19 @@ const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
 const shareToast = mustGet<HTMLParagraphElement>('share-toast');
 
 const engine = new OrbitSnapEngine({ requireExplicitPlayStart: true });
+const qaToolsEnabled = (() => {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('qa') === '1' || params.get('analytics') === '1';
+})();
+if (!qaToolsEnabled) {
+  analyticsBtn.classList.add('hidden');
+  analyticsResetBtn.classList.add('hidden');
+}
 const renderer = new OrbitSnapRenderer(canvas);
 const perfMonitor = new PerformanceMonitor();
 const haptics = new HapticsManager();
 const analytics = new GameplayAnalytics();
+const simAds = new SimulatedRewardedAdController();
 const sound = new SoundEngine(
   engine.stats.muted,
   engine.stats.musicMuted,
@@ -222,15 +294,56 @@ let progressToastTimeout: number | null = null;
 
 type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics' | 'progress';
 let activeModal: ActiveModal = 'none';
-let activeShopTab: 'orbs' | 'trails' | 'music' = 'orbs';
+let activeShopTab: 'orbs' | 'trails' | 'style' | 'music' = 'orbs';
 let activeProgressTab: 'missions' | 'rewards' | 'badges' = 'missions';
-let activeRecordsTab: 'endless' | 'daily' = 'endless';
+let activeRecordsTab: 'endless' | 'revived' | 'daily' = 'endless';
 let selectedDailyRecordDate = engine.stats.dailyDate;
+
+let previewOrbId: OrbSkinId = getEffectiveOrbId(engine.stats);
+let previewTrailId: TrailStyleId = getEffectiveTrailId(engine.stats);
+let previewTrailColorId: TrailColorId = engine.stats.selectedTrailColor;
+
+let simAdOpen = false;
+let simAdSessionId: string | null = null;
+let simAdTimerInterval: number | null = null;
+let simAdReady = false;
 
 let runStartedFromRetry = false;
 let trackedCurrentRun = false;
+let trackedRunEndThisRun = false;
+/** Second Chance popup state: shown immediately before regular results on eligible Endless crashes */
+let secondChanceDismissedForCrash = false;
+let secondChanceActionLocked = false;
+let secondChanceGuardUntil = 0;
 /** Brief guard when returning from modals/pause/gameover to title so rapid double-taps cannot fall through onto PLAY */
 let titlePlayGuardUntil = 0;
+
+function isSecondChanceActive(): boolean {
+  return (
+    engine.phase === 'gameover' &&
+    engine.canReviveCurrentRun() &&
+    !secondChanceDismissedForCrash
+  );
+}
+
+function computeNextMilestoneGapText(snap: GameSnapshot): string {
+  const classicBest = Math.max(snap.bestScore, snap.topEndless[0]?.score ?? 0);
+  if (classicBest > snap.score) {
+    const gap = classicBest - snap.score;
+    return `★ ${gap} pt${gap === 1 ? '' : 's'} to Classic Best (${classicBest})`;
+  }
+  if (snap.score < 100) {
+    const gap = 100 - snap.score;
+    return `★ ${gap} pt${gap === 1 ? '' : 's'} to Black Hole Milestone (100)`;
+  }
+  if (snap.score < 200) {
+    const gap = 200 - snap.score;
+    return `★ ${gap} pt${gap === 1 ? '' : 's'} to Celestial King (200)`;
+  }
+  const nextRoundScore = (Math.floor(snap.score / 10) + 1) * 10;
+  const gap = Math.max(1, nextRoundScore - snap.score);
+  return `★ ${gap} pt${gap === 1 ? '' : 's'} to Round ${snap.tier + 2} (${nextRoundScore})`;
+}
 
 function armTitlePlayGuard(ms = 300): void {
   titlePlayGuardUntil = performance.now() + ms;
@@ -260,12 +373,78 @@ const MEDAL_LABELS: Record<Exclude<MedalTier, 'none'>, string> = {
 };
 
 function isAnyModalOpen(): boolean {
-  return activeModal !== 'none';
+  return activeModal !== 'none' || simAdOpen;
 }
 
-function showGlobalToast(message: string, isWarn = false): void {
+function closeSimulatedAdModal(): void {
+  if (simAdTimerInterval !== null) {
+    window.clearInterval(simAdTimerInterval);
+    simAdTimerInterval = null;
+  }
+  simAdOpen = false;
+  simAdReady = false;
+  simAdSessionId = null;
+  simAdOverlay.classList.add('hidden');
+}
+
+function openSimulatedAd(params: {
+  placement: SimulatedAdPlacement;
+  title: string;
+  rewardDesc: string;
+  onReward: () => void;
+  onAbort?: (reason: 'cancelled' | 'failed') => void;
+}): void {
+  if (simAdOpen) return;
+  const session = simAds.start({
+    placement: params.placement,
+    rewardLabel: params.rewardDesc,
+    onReward: params.onReward,
+    onSettled: (outcome) => {
+      if (outcome === 'cancelled' || outcome === 'failed') {
+        params.onAbort?.(outcome);
+      }
+    },
+  });
+  if (!session) return;
+
+  simAdOpen = true;
+  simAdReady = false;
+  simAdSessionId = session.sessionId;
+  simAdTitle.textContent = params.title;
+  simAdRewardDesc.textContent = params.rewardDesc;
+  simAdProgressFill.style.width = '0%';
+  simAdClaimBtn.disabled = true;
+  simAdClaimBtn.textContent = 'WAIT FOR REWARD...';
+  simAdStatus.textContent = 'Simulating local QA ad... 1.2s';
+  simAdOverlay.classList.remove('hidden');
+
+  const durationMs = 1200;
+  const startedAt = performance.now();
+  if (simAdTimerInterval !== null) window.clearInterval(simAdTimerInterval);
+  simAdTimerInterval = window.setInterval(() => {
+    const elapsed = performance.now() - startedAt;
+    const ratio = Math.min(1, elapsed / durationMs);
+    simAdProgressFill.style.width = `${Math.round(ratio * 100)}%`;
+    const remainSec = Math.max(0, (durationMs - elapsed) / 1000);
+    if (ratio >= 1) {
+      if (simAdTimerInterval !== null) {
+        window.clearInterval(simAdTimerInterval);
+        simAdTimerInterval = null;
+      }
+      simAdReady = true;
+      simAdClaimBtn.disabled = false;
+      simAdClaimBtn.textContent = 'COMPLETE & CLAIM REWARD';
+      simAdStatus.textContent = 'Simulated ad complete — tap to claim once!';
+    } else {
+      simAdStatus.textContent = `Simulating local QA ad... ${remainSec.toFixed(1)}s`;
+    }
+  }, 60);
+}
+
+function showGlobalToast(message: string, isWarn = false, isMuted = false): void {
   globalToast.textContent = message;
   globalToast.classList.toggle('warn', isWarn);
+  globalToast.classList.toggle('muted', isMuted);
   globalToast.classList.remove('hidden');
   if (globalToastTimeout !== null) window.clearTimeout(globalToastTimeout);
   globalToastTimeout = window.setTimeout(() => globalToast.classList.add('hidden'), 2800);
@@ -278,6 +457,8 @@ function showShareFeedback(message: string, style: 'ok' | 'muted' | 'warn'): voi
   else if (style === 'muted') shareToast.classList.add('muted');
   if (shareToastTimeout !== null) window.clearTimeout(shareToastTimeout);
   shareToastTimeout = window.setTimeout(() => shareToast.classList.add('hidden'), 2600);
+  // Mirror to fixed top global toast so feedback is ALWAYS visible without scrolling on short phones
+  showGlobalToast(message, style === 'warn', style === 'muted');
 }
 
 function syncAudioIcons(): void {
@@ -337,6 +518,9 @@ function showProgressToast(message: string, isWarn = false): void {
 }
 
 function setActiveModal(modal: ActiveModal): void {
+  if (modal === 'analytics' && !qaToolsEnabled) {
+    return;
+  }
   const wasOpen = activeModal !== 'none';
   activeModal = modal;
   if (wasOpen && modal === 'none' && engine.phase === 'title') {
@@ -350,6 +534,9 @@ function setActiveModal(modal: ActiveModal): void {
 
   if (modal === 'shop') {
     shopToast.classList.add('hidden');
+    previewOrbId = getEffectiveOrbId(engine.stats);
+    previewTrailId = getEffectiveTrailId(engine.stats);
+    previewTrailColorId = engine.stats.selectedTrailColor;
     renderShopModal();
   } else if (modal === 'records') {
     renderRecordsModal();
@@ -379,6 +566,19 @@ function setProgressTab(tab: 'missions' | 'rewards' | 'badges'): void {
   progressPanelBadges.classList.toggle('hidden', tab !== 'badges');
 }
 
+function applyProfileFrameVisual(): void {
+  const frameClasses = ['frame-plasma', 'frame-solar', 'frame-prism'];
+  const frameDef = getProfileFrameDef(engine.stats.selectedProfileFrame);
+  for (const cls of frameClasses) {
+    progressOpenBtn.classList.remove(cls);
+    progressHeroBox.classList.remove(cls);
+  }
+  if (frameDef.cssClass) {
+    progressOpenBtn.classList.add(frameDef.cssClass);
+    progressHeroBox.classList.add(frameDef.cssClass);
+  }
+}
+
 function renderHomeProgressSummary(): void {
   const lvl = getLevelProgress(engine.stats.xp);
   const nextUnlock = getNextUnlockInfo(engine.stats);
@@ -391,6 +591,7 @@ function renderHomeProgressSummary(): void {
     : lvl.pilotTitle;
   homeNextUnlock.textContent = `NEXT: ${nextUnlock.label} • ${doneMissions}/${totalMissions} ▸`;
   homeXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
+  applyProfileFrameVisual();
 }
 
 function renderProgressModal(): void {
@@ -517,28 +718,58 @@ function renderProgressModal(): void {
   }
 }
 
-function setShopTab(tab: 'orbs' | 'trails' | 'music'): void {
+function setShopTab(tab: 'orbs' | 'trails' | 'style' | 'music'): void {
   activeShopTab = tab;
   shopTabOrbs.classList.toggle('active', tab === 'orbs');
   shopTabOrbs.setAttribute('aria-selected', String(tab === 'orbs'));
   shopTabTrails.classList.toggle('active', tab === 'trails');
   shopTabTrails.setAttribute('aria-selected', String(tab === 'trails'));
+  shopTabStyle.classList.toggle('active', tab === 'style');
+  shopTabStyle.setAttribute('aria-selected', String(tab === 'style'));
   shopTabMusic.classList.toggle('active', tab === 'music');
   shopTabMusic.setAttribute('aria-selected', String(tab === 'music'));
 
   shopPanelOrbs.classList.toggle('hidden', tab !== 'orbs');
   shopPanelTrails.classList.toggle('hidden', tab !== 'trails');
+  shopPanelStyle.classList.toggle('hidden', tab !== 'style');
   shopPanelMusic.classList.toggle('hidden', tab !== 'music');
 }
 
+function updateShopPreviewHeader(): void {
+  const orb = getAnyOrbDef(previewOrbId);
+  const trail = getAnyTrailDef(previewTrailId);
+  const tint = getTrailColorDef(previewTrailColorId);
+  const tintSuffix = tint.id !== 'default' ? ` • ${tint.name}` : '';
+  shopPreviewLabel.textContent = `PREVIEW: ${orb.name} • ${trail.name}${tintSuffix}`;
+
+  const orbTrial = engine.stats.activeOrbTrial;
+  const trailTrial = engine.stats.activeTrailTrial;
+  if (orbTrial && orbTrial.runsRemaining > 0) {
+    const label = orbTrial.source === 'shard_rental' ? 'RENTAL' : 'TRIAL';
+    shopTrialChip.textContent = `${label}: ${orbTrial.runsRemaining} RUN${orbTrial.runsRemaining === 1 ? '' : 'S'}`;
+    shopTrialChip.classList.remove('hidden');
+  } else if (trailTrial && trailTrial.runsRemaining > 0) {
+    shopTrialChip.textContent = `TRAIL TRIAL: ${trailTrial.runsRemaining}`;
+    shopTrialChip.classList.remove('hidden');
+  } else {
+    shopTrialChip.classList.add('hidden');
+  }
+}
+
 function renderActiveOrbSummary(): void {
-  const skin = getSkinDef(engine.stats.selectedSkin);
+  const effectiveOrbId = getEffectiveOrbId(engine.stats);
+  const skin = getAnyOrbDef(effectiveOrbId);
+  const orbTrial = engine.stats.activeOrbTrial;
+  const trialTag =
+    orbTrial && orbTrial.itemId === effectiveOrbId && orbTrial.runsRemaining > 0
+      ? ` • ${orbTrial.source === 'shard_rental' ? 'RENTAL' : 'TRIAL'} (${orbTrial.runsRemaining})`
+      : '';
   activeOrbDot.style.background =
-    skin.id === 'prism'
+    skin.id === 'prism' || skin.id === 'celestial_king'
       ? 'linear-gradient(135deg, #38f2ff, #ff3ef2, #ffe156)'
       : skin.coreColor;
   activeOrbDot.style.boxShadow = `0 0 10px ${skin.coreColor}`;
-  activeOrbName.textContent = `${skin.name} • ${skin.perkTitle}`;
+  activeOrbName.textContent = `${skin.name} • ${skin.perkTitle}${trialTag}`;
   activeOrbDesc.textContent =
     engine.mode === 'challenge'
       ? 'Fair Play: neutral physics in Challenge'
@@ -550,15 +781,42 @@ function renderActiveOrbSummary(): void {
 function renderShopModal(): void {
   shopShardsEl.textContent = String(engine.stats.shards);
   setShopTab(activeShopTab);
+  updateShopPreviewHeader();
 
-  // 1. Orbs (full clear ability breakdown + exact unlock requirements & live progress)
+  // Optional once-per-day bonus shards (Simulated Ad)
+  const canDailyBonus = engine.canClaimDailyAdBonus();
+  shopDailyBonusBtn.disabled = !canDailyBonus;
+  shopDailyBonusBtn.textContent = canDailyBonus
+    ? `+${DAILY_AD_BONUS_SHARDS} ◆ SIM AD`
+    : 'CLAIMED TODAY';
+  shopDailyBonusBtn.classList.toggle('equipped', !canDailyBonus);
+  shopDailyBonusSub.textContent = canDailyBonus
+    ? `+${DAILY_AD_BONUS_SHARDS} ◆ once/day via optional Simulated Ad`
+    : 'Daily bonus already claimed — resets tomorrow';
+
+  const effectiveOrbId = getEffectiveOrbId(engine.stats);
+  const effectiveTrailId = getEffectiveTrailId(engine.stats);
+
+  // 1. All 13 Orbs (4 existing milestone perk orbs + 9 new shard/ad/Classic milestone orbs)
   shopOrbsList.innerHTML = '';
-  for (const skin of ORB_SKINS) {
-    const unlocked = skin.isUnlocked(engine.stats);
-    const equipped = engine.stats.selectedSkin === skin.id;
+  for (const skin of ALL_ORBS) {
+    const unlocked = isOrbPermanentlyUnlocked(skin.id, engine.stats);
+    const equipped = effectiveOrbId === skin.id;
+    const activeTrial =
+      engine.stats.activeOrbTrial &&
+      engine.stats.activeOrbTrial.itemId === skin.id &&
+      engine.stats.activeOrbTrial.runsRemaining > 0
+        ? engine.stats.activeOrbTrial
+        : null;
 
     const card = document.createElement('div');
-    card.className = `orb-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}`;
+    card.className = `orb-card${equipped ? ' equipped' : ''}${unlocked || activeTrial ? '' : ' locked'}${previewOrbId === skin.id ? ' previewing' : ''}`;
+    card.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      previewOrbId = skin.id;
+      updateShopPreviewHeader();
+      renderShopModal();
+    });
 
     const top = document.createElement('div');
     top.className = 'orb-card-top';
@@ -569,7 +827,7 @@ function renderShopModal(): void {
     const dot = document.createElement('span');
     dot.className = 'skin-dot';
     dot.style.background =
-      skin.id === 'prism'
+      skin.id === 'prism' || skin.id === 'celestial_king'
         ? 'linear-gradient(135deg, #38f2ff, #ff3ef2, #ffe156)'
         : skin.coreColor;
     dot.style.boxShadow = `0 0 10px ${skin.coreColor}`;
@@ -580,36 +838,142 @@ function renderShopModal(): void {
 
     const tagEl = document.createElement('span');
     tagEl.className = 'orb-card-tag';
-    tagEl.textContent = skin.perkTitle;
+    tagEl.textContent = activeTrial
+      ? `${activeTrial.source === 'shard_rental' ? 'RENTAL' : 'TRIAL'} ${activeTrial.runsRemaining}R`
+      : skin.perkTitle;
 
     titleWrap.append(dot, nameEl, tagEl);
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `shop-action-btn${equipped ? ' equipped' : unlocked ? '' : ' unaffordable'}`;
-    btn.textContent = equipped ? 'EQUIPPED' : unlocked ? 'EQUIP' : 'LOCKED';
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sound.unlock();
-      if (unlocked) {
-        engine.selectSkin(skin.id);
-        showShopToast(`Equipped ${skin.name} (${skin.perkTitle})`);
-        renderShopModal();
-        renderActiveOrbSummary();
+    const actions = document.createElement('div');
+    actions.className = 'shop-action-row';
+
+    if (unlocked) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `shop-action-btn${equipped ? ' equipped' : ''}`;
+      btn.textContent = equipped ? 'EQUIPPED' : 'EQUIP';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        previewOrbId = skin.id;
+        const res = engine.buyOrEquipOrb(skin.id);
+        if (res.ok) {
+          showShopToast(`Equipped ${skin.name}`);
+          renderShopModal();
+          renderActiveOrbSummary();
+        }
+      });
+      actions.appendChild(btn);
+    } else {
+      if (skin.unlockKind === 'shards' && skin.shardCost) {
+        const canAfford = engine.stats.shards >= skin.shardCost;
+        const buyBtn = document.createElement('button');
+        buyBtn.type = 'button';
+        buyBtn.className = `shop-action-btn buy${canAfford ? '' : ' unaffordable'}`;
+        buyBtn.textContent = `◆ ${skin.shardCost}`;
+        buyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          sound.unlock();
+          previewOrbId = skin.id;
+          const res = engine.buyOrEquipOrb(skin.id);
+          if (res.ok) {
+            if (res.bought) {
+              sound.playShopUnlock();
+              analytics.trackShardsSpent(skin.shardCost!, 'orb', skin.id, engine.stats.shards);
+            }
+            showShopToast(`Unlocked & equipped ${skin.name}!`);
+            renderShopModal();
+            renderActiveOrbSummary();
+          } else {
+            showShopToast(res.reason ?? 'Not enough shards', true);
+          }
+        });
+        actions.appendChild(buyBtn);
+      } else if (skin.unlockKind === 'ads' && skin.adCost) {
+        const progress = engine.stats.adUnlockProgress[skin.id] ?? 0;
+        const adBtn = document.createElement('button');
+        adBtn.type = 'button';
+        adBtn.className = `shop-action-btn ad-btn${activeTrial ? ' trial-active' : ''}`;
+        adBtn.textContent =
+          progress === 0
+            ? `TRY 3R (1 AD)`
+            : `SIM AD (${progress}/${skin.adCost})`;
+        adBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          sound.unlock();
+          previewOrbId = skin.id;
+          openSimulatedAd({
+            placement: 'orb_trial_unlock',
+            title: `SIM AD • ${skin.name}`,
+            rewardDesc: `Grants 3-run trial + counts toward permanent unlock (${progress + 1}/${skin.adCost}).`,
+            onReward: () => {
+              const res = engine.creditSimulatedAdForOrb(skin.id);
+              if (res.ok) {
+                sound.playShopUnlock();
+                showShopToast(
+                  res.permanentlyUnlocked
+                    ? `Permanently unlocked ${skin.name}!`
+                    : `${skin.name} 3-run trial active (${res.progress}/${res.required} ads)!`
+                );
+                renderShopModal();
+                renderActiveOrbSummary();
+              }
+            },
+            onAbort: (reason) => {
+              showShopToast(
+                reason === 'failed'
+                  ? 'Simulated ad failed — 0 progress credited'
+                  : 'Simulated ad cancelled — 0 progress credited',
+                true
+              );
+            },
+          });
+        });
+        actions.appendChild(adBtn);
       } else {
-        showShopToast(`Unlock: ${skin.unlockHint} (${skin.getProgressText(engine.stats)})`, true);
+        const lockBtn = document.createElement('button');
+        lockBtn.type = 'button';
+        lockBtn.className = 'shop-action-btn unaffordable';
+        lockBtn.textContent = 'LOCKED';
+        lockBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          previewOrbId = skin.id;
+          updateShopPreviewHeader();
+          showShopToast(`Unlock: ${skin.unlockHint} (${skin.getProgressText(engine.stats)})`, true);
+        });
+        actions.appendChild(lockBtn);
       }
-    });
 
-    top.append(titleWrap, btn);
-
-    const ul = document.createElement('ul');
-    ul.className = 'orb-bullets';
-    for (const bullet of skin.abilityBullets) {
-      const li = document.createElement('li');
-      li.textContent = bullet;
-      ul.appendChild(li);
+      // 10-shard 3-run rental for locked orbs
+      const canRent = engine.stats.shards >= ORB_RENTAL_COST;
+      const rentBtn = document.createElement('button');
+      rentBtn.type = 'button';
+      rentBtn.className = `shop-action-btn rent-btn${canRent ? '' : ' unaffordable'}`;
+      rentBtn.textContent = `RENT ◆ ${ORB_RENTAL_COST}`;
+      rentBtn.title = `Rent ${skin.name} for 3 runs (${ORB_RENTAL_COST} shards)`;
+      rentBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        previewOrbId = skin.id;
+        const res = engine.rentOrbForShards(skin.id);
+        if (res.ok) {
+          sound.playShopUnlock();
+          analytics.trackShardsSpent(ORB_RENTAL_COST, 'orb_rental', skin.id, engine.stats.shards);
+          showShopToast(`Rented ${skin.name} for 3 runs!`);
+          renderShopModal();
+          renderActiveOrbSummary();
+        } else {
+          showShopToast(res.reason ?? 'Not enough shards to rent', true);
+        }
+      });
+      actions.appendChild(rentBtn);
     }
+
+    top.append(titleWrap, actions);
+
+    const descSub = document.createElement('div');
+    descSub.className = 'orb-card-sub';
+    descSub.textContent = skin.abilityBullets.join(' • ');
 
     const unlockRow = document.createElement('div');
     unlockRow.className = 'orb-unlock-row';
@@ -619,19 +983,30 @@ function renderShopModal(): void {
     progSpan.textContent = skin.getProgressText(engine.stats);
     unlockRow.append(reqSpan, progSpan);
 
-    card.append(top, ul, unlockRow);
+    card.append(top, descSub, unlockRow);
     shopOrbsList.appendChild(card);
   }
 
-  // 2. Cosmetic Orb Trails (prices unchanged)
+  // 2. All 15 Cosmetic Orb Trails
   shopTrailsList.innerHTML = '';
-  for (const trail of SHOP_TRAILS) {
-    const owned = engine.stats.ownedTrails.includes(trail.id);
-    const equipped = engine.stats.selectedTrail === trail.id;
-    const canAfford = engine.stats.shards >= trail.cost;
+  for (const trail of ALL_TRAILS) {
+    const owned = isTrailPermanentlyUnlocked(trail.id, engine.stats);
+    const equipped = effectiveTrailId === trail.id;
+    const activeTrial =
+      engine.stats.activeTrailTrial &&
+      engine.stats.activeTrailTrial.itemId === trail.id &&
+      engine.stats.activeTrailTrial.runsRemaining > 0
+        ? engine.stats.activeTrailTrial
+        : null;
 
     const row = document.createElement('div');
-    row.className = `shop-item${equipped ? ' equipped' : ''}`;
+    row.className = `shop-item${equipped ? ' equipped' : ''}${previewTrailId === trail.id ? ' previewing' : ''}`;
+    row.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      previewTrailId = trail.id;
+      updateShopPreviewHeader();
+      renderShopModal();
+    });
 
     const info = document.createElement('div');
     info.className = 'shop-item-info';
@@ -645,10 +1020,189 @@ function renderShopModal(): void {
     text.className = 'shop-item-text';
     const nameEl = document.createElement('span');
     nameEl.className = 'shop-item-name';
-    nameEl.textContent = trail.name;
+    nameEl.textContent = `${trail.name}${trail.seasonalTag ? ` • ${trail.seasonalTag}` : ''}`;
     const descEl = document.createElement('span');
     descEl.className = 'shop-item-desc';
-    descEl.textContent = trail.desc;
+    descEl.textContent = activeTrial
+      ? `${trail.desc} • Trial: ${activeTrial.runsRemaining} run${activeTrial.runsRemaining === 1 ? '' : 's'} left`
+      : trail.desc;
+    text.append(nameEl, descEl);
+    info.append(swatch, text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+
+    if (owned) {
+      btn.className = `shop-action-btn${equipped ? ' equipped' : ''}`;
+      btn.textContent = equipped ? 'EQUIPPED' : 'EQUIP';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        previewTrailId = trail.id;
+        const res = engine.buyOrEquipTrail(trail.id);
+        if (res.ok) {
+          showShopToast(`Equipped ${trail.name}`);
+          renderShopModal();
+        }
+      });
+    } else if (trail.unlockKind === 'ads' && trail.adCost) {
+      const progress = engine.stats.adUnlockProgress[trail.id] ?? 0;
+      btn.className = `shop-action-btn ad-btn${activeTrial ? ' trial-active' : ''}`;
+      btn.textContent =
+        progress === 0
+          ? `TRY 3R (1 AD)`
+          : `AD (${progress}/${trail.adCost})`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        previewTrailId = trail.id;
+        openSimulatedAd({
+          placement: 'trail_trial_unlock',
+          title: `SIM AD • ${trail.name}`,
+          rewardDesc: `Grants 3-run trail trial + counts toward permanent unlock (${progress + 1}/${trail.adCost}).`,
+          onReward: () => {
+            const res = engine.creditSimulatedAdForTrail(trail.id);
+            if (res.ok) {
+              sound.playShopUnlock();
+              showShopToast(
+                res.permanentlyUnlocked
+                  ? `Permanently unlocked ${trail.name}!`
+                  : `${trail.name} 3-run trial active (${res.progress}/${res.required} ads)!`
+              );
+              renderShopModal();
+            }
+          },
+          onAbort: (reason) => {
+            showShopToast(
+              reason === 'failed'
+                ? 'Simulated ad failed — 0 progress credited'
+                : 'Simulated ad cancelled — 0 progress credited',
+              true
+            );
+          },
+        });
+      });
+    } else if (trail.unlockKind === 'milestone') {
+      btn.className = 'shop-action-btn unaffordable';
+      btn.textContent = getTrailProgressText(trail.id, engine.stats);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        previewTrailId = trail.id;
+        updateShopPreviewHeader();
+        showShopToast(`Reach Round ${trail.roundMilestone ?? 10} to unlock ${trail.name}`, true);
+      });
+    } else {
+      const canAfford = engine.stats.shards >= trail.cost;
+      btn.className = `shop-action-btn buy${canAfford ? '' : ' unaffordable'}`;
+      btn.textContent = `◆ ${trail.cost}`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.unlock();
+        previewTrailId = trail.id;
+        const res = engine.buyOrEquipTrail(trail.id);
+        if (res.ok) {
+          if (res.bought) {
+            sound.playShopUnlock();
+            analytics.trackShardsSpent(trail.cost, 'trail', trail.id, engine.stats.shards);
+            showShopToast(`Unlocked ${trail.name}!`);
+          } else {
+            showShopToast(`Equipped ${trail.name}`);
+          }
+          renderShopModal();
+        } else {
+          showShopToast(res.reason ?? 'Not enough shards', true);
+        }
+      });
+    }
+
+    row.append(info, btn);
+    shopTrailsList.appendChild(row);
+  }
+
+  // 3. STYLE Tab: Legendary Set (250 ◆), Trail Colors (20 ◆), Animated Profile Frames (50 ◆)
+  shopLegendaryBox.innerHTML = '';
+  {
+    const owned = engine.stats.legendarySetOwned;
+    const canAfford = engine.stats.shards >= LEGENDARY_SET.cost;
+    const card = document.createElement('div');
+    card.className = 'legendary-card';
+    card.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      previewOrbId = LEGENDARY_SET.orbId;
+      previewTrailId = LEGENDARY_SET.trailId;
+      previewTrailColorId = LEGENDARY_SET.trailColorId;
+      updateShopPreviewHeader();
+    });
+
+    const top = document.createElement('div');
+    top.className = 'legendary-top';
+    const title = document.createElement('span');
+    title.className = 'legendary-title';
+    title.textContent = `👑 ${LEGENDARY_SET.name}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${owned ? ' equipped' : ` buy${canAfford ? '' : ' unaffordable'}`}`;
+    btn.textContent = owned ? 'EQUIP SET' : `◆ ${LEGENDARY_SET.cost}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      previewOrbId = LEGENDARY_SET.orbId;
+      previewTrailId = LEGENDARY_SET.trailId;
+      previewTrailColorId = LEGENDARY_SET.trailColorId;
+      const res = engine.buyLegendarySet();
+      if (res.ok) {
+        if (res.bought) {
+          sound.playShopUnlock();
+          analytics.trackShardsSpent(LEGENDARY_SET.cost, 'bundle', LEGENDARY_SET.id, engine.stats.shards);
+          showShopToast(`Unlocked & equipped ${LEGENDARY_SET.name}!`);
+        } else {
+          showShopToast(`Equipped ${LEGENDARY_SET.name}`);
+        }
+        renderShopModal();
+        renderActiveOrbSummary();
+        applyProfileFrameVisual();
+      } else {
+        showShopToast(res.reason ?? 'Not enough shards', true);
+      }
+    });
+    top.append(title, btn);
+
+    const desc = document.createElement('p');
+    desc.className = 'legendary-desc';
+    desc.textContent = LEGENDARY_SET.desc;
+    card.append(top, desc);
+    shopLegendaryBox.appendChild(card);
+  }
+
+  shopColorsList.innerHTML = '';
+  for (const col of TRAIL_COLORS) {
+    const owned = engine.stats.ownedTrailColors.includes(col.id);
+    const equipped = engine.stats.selectedTrailColor === col.id;
+    const canAfford = engine.stats.shards >= col.cost;
+
+    const row = document.createElement('div');
+    row.className = `shop-item${equipped ? ' equipped' : ''}${previewTrailColorId === col.id ? ' previewing' : ''}`;
+    row.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      previewTrailColorId = col.id;
+      updateShopPreviewHeader();
+      renderShopModal();
+    });
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+    const swatch = document.createElement('span');
+    swatch.className = 'shop-swatch';
+    swatch.style.background = col.swatch;
+    swatch.style.boxShadow = `0 0 10px ${col.hex ?? '#38f2ff'}`;
+    const text = document.createElement('div');
+    text.className = 'shop-item-text';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'shop-item-name';
+    nameEl.textContent = col.name;
+    const descEl = document.createElement('span');
+    descEl.className = 'shop-item-desc';
+    descEl.textContent = col.desc;
     text.append(nameEl, descEl);
     info.append(swatch, text);
 
@@ -657,18 +1211,19 @@ function renderShopModal(): void {
     btn.className = `shop-action-btn${
       equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
     }`;
-    btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `◆ ${trail.cost}`;
+    btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `◆ ${col.cost}`;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       sound.unlock();
-      const res = engine.buyOrEquipTrail(trail.id);
+      previewTrailColorId = col.id;
+      const res = engine.buyOrEquipTrailColor(col.id);
       if (res.ok) {
         if (res.bought) {
           sound.playShopUnlock();
-          analytics.trackShardsSpent(trail.cost, 'trail', trail.id, engine.stats.shards);
-          showShopToast(`Unlocked ${trail.name}!`);
+          analytics.trackShardsSpent(col.cost, 'trail_color', col.id, engine.stats.shards);
+          showShopToast(`Unlocked ${col.name} tint!`);
         } else {
-          showShopToast(`Equipped ${trail.name}`);
+          showShopToast(`Equipped ${col.name}`);
         }
         renderShopModal();
       } else {
@@ -677,10 +1232,65 @@ function renderShopModal(): void {
     });
 
     row.append(info, btn);
-    shopTrailsList.appendChild(row);
+    shopColorsList.appendChild(row);
   }
 
-  // 3. Alternate Web Audio Synth Themes (prices unchanged)
+  shopFramesList.innerHTML = '';
+  for (const frame of PROFILE_FRAMES) {
+    const owned = engine.stats.ownedProfileFrames.includes(frame.id);
+    const equipped = engine.stats.selectedProfileFrame === frame.id;
+    const canAfford = engine.stats.shards >= frame.cost;
+
+    const row = document.createElement('div');
+    row.className = `shop-item${equipped ? ' equipped' : ''}${frame.cssClass ? ` ${frame.cssClass}` : ''}`;
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+    const swatch = document.createElement('span');
+    swatch.className = 'shop-swatch';
+    swatch.style.background = frame.accent;
+    swatch.style.boxShadow = `0 0 10px ${frame.accent}`;
+    const text = document.createElement('div');
+    text.className = 'shop-item-text';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'shop-item-name';
+    nameEl.textContent = frame.name;
+    const descEl = document.createElement('span');
+    descEl.className = 'shop-item-desc';
+    descEl.textContent = frame.desc;
+    text.append(nameEl, descEl);
+    info.append(swatch, text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${
+      equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
+    }`;
+    btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `◆ ${frame.cost}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      const res = engine.buyOrEquipProfileFrame(frame.id);
+      if (res.ok) {
+        if (res.bought) {
+          sound.playShopUnlock();
+          analytics.trackShardsSpent(frame.cost, 'profile_frame', frame.id, engine.stats.shards);
+          showShopToast(`Unlocked ${frame.name} frame!`);
+        } else {
+          showShopToast(`Equipped ${frame.name} frame`);
+        }
+        applyProfileFrameVisual();
+        renderShopModal();
+      } else {
+        showShopToast(res.reason ?? 'Not enough shards', true);
+      }
+    });
+
+    row.append(info, btn);
+    shopFramesList.appendChild(row);
+  }
+
+  // 4. Alternate Web Audio Synth Themes (prices unchanged)
   shopAudioList.innerHTML = '';
   for (const theme of SHOP_AUDIO_THEMES) {
     const owned = engine.stats.ownedAudioThemes.includes(theme.id);
@@ -742,6 +1352,8 @@ function renderShopModal(): void {
 function renderRecordsModal(): void {
   recordsTabEndless.classList.toggle('active', activeRecordsTab === 'endless');
   recordsTabEndless.setAttribute('aria-selected', String(activeRecordsTab === 'endless'));
+  recordsTabRevived.classList.toggle('active', activeRecordsTab === 'revived');
+  recordsTabRevived.setAttribute('aria-selected', String(activeRecordsTab === 'revived'));
   recordsTabDaily.classList.toggle('active', activeRecordsTab === 'daily');
   recordsTabDaily.setAttribute('aria-selected', String(activeRecordsTab === 'daily'));
 
@@ -768,6 +1380,9 @@ function renderRecordsModal(): void {
       recordsDateSelect.appendChild(opt);
     }
     entries = engine.stats.dailyTopByDate[selectedDailyRecordDate] ?? [];
+  } else if (activeRecordsTab === 'revived') {
+    recordsDailyDateRow.classList.add('hidden');
+    entries = engine.stats.topRevivedEndless;
   } else {
     recordsDailyDateRow.classList.add('hidden');
     entries = engine.stats.topEndless;
@@ -780,7 +1395,9 @@ function renderRecordsModal(): void {
     empty.textContent =
       activeRecordsTab === 'daily'
         ? `No Daily runs recorded for ${selectedDailyRecordDate} yet.`
-        : 'No Endless runs recorded yet. Tap PLAY to set your first Top 3!';
+        : activeRecordsTab === 'revived'
+          ? 'No Revived Endless runs yet. Classic Top 3 always stays separate.'
+          : 'No Classic Endless runs recorded yet. Tap PLAY to set your first Top 3!';
     recordsList.appendChild(empty);
     return;
   }
@@ -796,6 +1413,7 @@ function renderRecordsModal(): void {
 
     const meta = document.createElement('div');
     meta.className = 'record-meta';
+    const pilotText = entry.nickname ? entry.nickname : 'GUEST';
     const orbText = entry.orb ? entry.orb.toUpperCase() : '—';
     const roundText = entry.round !== null ? `R${entry.round}` : 'R—';
     const streakText = entry.bestStreak !== null ? `${entry.bestStreak}× streak` : '— streak';
@@ -803,11 +1421,19 @@ function renderRecordsModal(): void {
 
     const mainLine = document.createElement('span');
     mainLine.className = 'record-meta-main';
-    mainLine.textContent = `${orbText} • ${roundText} • ${streakText}`;
+    const reviveSuffix =
+      activeRecordsTab === 'revived' && entry.revivesUsed
+        ? ` • ${entry.revivesUsed}↻`
+        : '';
+    mainLine.textContent = `${pilotText} • ${orbText} • ${roundText}${reviveSuffix}`;
 
     const subLine = document.createElement('span');
     subLine.className = 'record-meta-sub';
-    subLine.textContent = dateText;
+    const classicSub =
+      activeRecordsTab === 'revived' && typeof entry.classicScore === 'number'
+        ? ` • Classic ${entry.classicScore}`
+        : '';
+    subLine.textContent = `${dateText} • ${streakText}${classicSub}`;
 
     meta.append(mainLine, subLine);
 
@@ -1017,6 +1643,15 @@ function syncUI(snap: GameSnapshot): void {
         ? snap.dailyBestScore
         : snap.bestScore;
   hudBest.textContent = String(activeBest);
+  if (snap.mode === 'challenge' && snap.challenge) {
+    hudBestMode.textContent = 'RIVAL';
+    hudBestMode.classList.remove('hidden');
+  } else if (snap.mode === 'daily') {
+    hudBestMode.textContent = 'DAILY';
+    hudBestMode.classList.remove('hidden');
+  } else {
+    hudBestMode.classList.add('hidden');
+  }
 
   if (snap.shards !== lastDisplayedShards) {
     hudShards.textContent = String(snap.shards);
@@ -1069,9 +1704,9 @@ function syncUI(snap: GameSnapshot): void {
     hudChronoPill.classList.add('hidden');
   }
 
-  // Top-right icons: Records & Analytics on title; Pause during play
+  // Top-right icons: Records on title; QA Analytics only when explicitly enabled; Pause during play
   recordsBtn.classList.toggle('hidden', snap.phase !== 'title');
-  analyticsBtn.classList.toggle('hidden', snap.phase !== 'title');
+  analyticsBtn.classList.toggle('hidden', !qaToolsEnabled || snap.phase !== 'title');
   pauseBtn.classList.toggle('hidden', snap.phase !== 'playing');
   pauseOverlay.classList.toggle('hidden', !(snap.phase === 'playing' && snap.paused));
 
@@ -1142,6 +1777,7 @@ function syncUI(snap: GameSnapshot): void {
   }
 
   if (snap.mode === 'challenge' && snap.challenge) {
+    titleBlock.classList.add('has-mode-banner');
     titleChallengeBanner.classList.remove('hidden', 'daily-mode');
     titleChallengeText.textContent = `⚔️ VS ${snap.challenge.challengerName} • BEAT ${snap.challenge.targetScore}`;
     titleChallengeExit.textContent = '✕';
@@ -1152,9 +1788,10 @@ function syncUI(snap: GameSnapshot): void {
     homeDailyBtn.setAttribute('aria-pressed', 'false');
     homeDailyLabel.textContent = 'DAILY';
   } else if (snap.mode === 'daily') {
+    titleBlock.classList.add('has-mode-banner');
     titleChallengeBanner.classList.remove('hidden');
     titleChallengeBanner.classList.add('daily-mode');
-    titleChallengeText.textContent = `☀ DAILY MODE • ${snap.dailyDate}`;
+    titleChallengeText.textContent = `☀ DAILY • ${snap.dailyDate}`;
     titleChallengeExit.textContent = 'ENDLESS ✕';
     titleChallengeExit.setAttribute('aria-label', 'Switch back to Endless mode');
     playBtn.textContent = 'PLAY DAILY';
@@ -1163,6 +1800,7 @@ function syncUI(snap: GameSnapshot): void {
     homeDailyBtn.setAttribute('aria-pressed', 'true');
     homeDailyLabel.textContent = 'DAILY ✓';
   } else {
+    titleBlock.classList.remove('has-mode-banner');
     titleChallengeBanner.classList.add('hidden');
     titleChallengeBanner.classList.remove('daily-mode');
     playBtn.textContent = 'PLAY';
@@ -1172,9 +1810,37 @@ function syncUI(snap: GameSnapshot): void {
     homeDailyLabel.textContent = 'DAILY';
   }
 
-  // Game over screen
-  gameoverOverlay.classList.toggle('hidden', snap.phase !== 'gameover');
-  if (snap.phase === 'gameover') {
+  // Second Chance popup (eligible Endless crashes BEFORE regular results) vs Regular Game Over screen
+  const showSecondChance =
+    snap.phase === 'gameover' &&
+    snap.canRevive &&
+    snap.nextReviveShardCost !== null &&
+    !secondChanceDismissedForCrash;
+
+  secondChanceOverlay.classList.toggle('hidden', !showSecondChance);
+  gameoverOverlay.classList.toggle('hidden', snap.phase !== 'gameover' || showSecondChance);
+
+  if (showSecondChance && snap.nextReviveShardCost !== null) {
+    const remaining = Math.max(0, snap.maxRevives - snap.revivesUsed);
+    scChancesBadge.textContent =
+      remaining === 1 ? 'FINAL REVIVAL' : `${remaining} REVIVALS LEFT`;
+    scScoreEl.textContent = String(snap.score);
+    scRoundEl.textContent = `ROUND ${snap.tier + 1}`;
+    scMilestoneGapEl.textContent = computeNextMilestoneGapText(snap);
+    scShardsEl.textContent = `◆ ${snap.shards}`;
+    scRemainingEl.textContent = `${remaining} / ${snap.maxRevives}`;
+    scAdBtn.textContent = '▶ WATCH AD & CONTINUE (SIMULATED)';
+    scAdBtn.disabled = secondChanceActionLocked;
+    const cost = snap.nextReviveShardCost;
+    const canAffordShards = snap.shards >= cost;
+    scShardsBtn.textContent = canAffordShards
+      ? `USE ${cost} SHARDS & CONTINUE`
+      : `USE ${cost} SHARDS (NEED ${cost - snap.shards} MORE ◆)`;
+    scShardsBtn.disabled = !canAffordShards || secondChanceActionLocked;
+    scRetryBtn.disabled = secondChanceActionLocked;
+    scFinishBtn.disabled = secondChanceActionLocked;
+    shareToast.classList.add('hidden');
+  } else if (snap.phase === 'gameover') {
     const reason = snap.failReason;
     let headline = reason ? FAIL_LABELS[reason] : 'RUN ENDED';
     if (snap.wasAlmostMiss && reason === 'too_early') headline = 'ALMOST! TOO EARLY';
@@ -1208,18 +1874,37 @@ function syncUI(snap: GameSnapshot): void {
       finalRunShardsEl.classList.add('hidden');
     }
 
-    // Top 3 Rank badge on Game Over (Endless or Today's Daily)
-    if (snap.mode !== 'challenge' && snap.runRank !== null) {
+    // Top 3 Rank badge & Classic Saved chip on Game Over (Classic vs Revived strictly separate)
+    if (snap.revivesUsed > 0 && snap.classicRunScore !== null) {
+      classicSavedTag.textContent = `CLASSIC SAVED: ${snap.classicRunScore}`;
+      classicSavedTag.classList.remove('hidden');
+    } else {
+      classicSavedTag.classList.add('hidden');
+    }
+
+    if (snap.mode !== 'challenge' && snap.revivesUsed > 0 && snap.revivedRunRank !== null) {
+      const rankEmoji = snap.revivedRunRank === 1 ? '🥇' : snap.revivedRunRank === 2 ? '🥈' : '🥉';
+      rankBadge.textContent = `${rankEmoji} #${snap.revivedRunRank} REVIVED TOP 3`;
+      rankBadge.classList.remove('hidden');
+    } else if (snap.mode !== 'challenge' && snap.revivesUsed === 0 && snap.runRank !== null) {
       const rankEmoji = snap.runRank === 1 ? '🥇' : snap.runRank === 2 ? '🥈' : '🥉';
-      const scopeLabel = snap.mode === 'daily' ? 'DAILY TOP 3' : 'ENDLESS TOP 3';
+      const scopeLabel = snap.mode === 'daily' ? 'DAILY TOP 3' : 'CLASSIC TOP 3';
       rankBadge.textContent = `${rankEmoji} #${snap.runRank} ${scopeLabel}`;
       rankBadge.classList.remove('hidden');
     } else {
       rankBadge.classList.add('hidden');
     }
 
+    // Optional once-per-run post-run Shard Doubling (Simulated Ad) — NO duplicate revive offers here
+    if (snap.canDoubleRunShards && snap.runShards > 0) {
+      doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • SIM AD)`;
+      doubleShardsBtn.classList.remove('hidden');
+    } else {
+      doubleShardsBtn.classList.add('hidden');
+    }
+
     // Challenge outcome banner & ghost fairness protection
-    const canShareFairGhost = snap.score > 0 && !snap.runAssisted;
+    const canShareFairGhost = snap.score > 0 && !snap.runAssisted && snap.revivesUsed === 0;
     if (snap.mode === 'challenge' && snap.challenge && snap.challengeOutcome) {
       challengeResultBanner.classList.remove('hidden', 'win', 'tie');
       if (snap.challengeOutcome === 'win') {
@@ -1241,19 +1926,19 @@ function syncUI(snap: GameSnapshot): void {
       challengeFairnessNote.classList.add('hidden');
     } else {
       challengeResultBanner.classList.add('hidden');
-      newBestTag.textContent = snap.mode === 'daily' ? '★ NEW DAILY BEST ★' : '★ NEW BEST ★';
-      newBestTag.classList.toggle('hidden', !snap.isNewBest);
+      newBestTag.textContent = snap.mode === 'daily' ? '★ NEW DAILY BEST ★' : '★ NEW CLASSIC BEST ★';
+      newBestTag.classList.toggle('hidden', !snap.isNewBest || snap.revivesUsed > 0);
       retryBtn.textContent = 'TAP TO RETRY';
       menuBtn.textContent = 'HOME & ORBS';
 
-      if (snap.score > 0 && snap.runAssisted) {
+      if (snap.score > 0 && (snap.runAssisted || snap.revivesUsed > 0)) {
         challengeBtn.textContent = '⚔️ GHOST CHALLENGE (CLEAN RUNS ONLY)';
         challengeBtn.disabled = true;
         challengeBtn.classList.remove('hidden');
         const reasonLabels = snap.assistReasons.map((r) =>
-          r === 'chrono' ? 'Chrono Crystal' : 'Free Save'
+          r === 'chrono' ? 'Chrono Crystal' : r === 'revive' ? 'Revive' : 'Free Save'
         );
-        challengeFairnessNote.textContent = `Ghost links disabled for assisted runs (${reasonLabels.join(' + ')}) to keep friend races fair.`;
+        challengeFairnessNote.textContent = `Ghost links & Classic records exclude assisted/revived runs (${reasonLabels.join(' + ')}) to keep rankings fair.`;
         challengeFairnessNote.classList.remove('hidden');
       } else {
         challengeBtn.textContent = '⚔️ CHALLENGE FRIEND WITH GHOST';
@@ -1364,6 +2049,7 @@ function handleIncomingChallenge(
   });
   setActiveModal('none');
   trackedCurrentRun = false;
+  trackedRunEndThisRun = false;
   runStartedFromRetry = false;
   engine.startChallenge(decoded.data, 'title');
   showGlobalToast(
@@ -1386,21 +2072,34 @@ engine.onEvent((event) => {
     if (engine.stats.pbCuesAudioHaptics) haptics.trigger('milestone');
   } else if (event.type === 'feverStart' || event.type === 'tierUp' || event.type === 'warp') {
     haptics.trigger('milestone');
-  } else if (event.type === 'freeRecovery') {
+  } else if (event.type === 'freeRecovery' || event.type === 'reviveStart') {
     haptics.trigger('recovery');
   } else if (event.type === 'crash') {
     haptics.trigger('crash');
   }
 
-  // Privacy-First Gameplay Analytics hooks
+  // Privacy-First Gameplay Analytics hooks (strictly de-duplicated across Endless revives)
   if (event.type === 'stateChange' && event.snapshot) {
-    if (event.snapshot.phase === 'playing' && !trackedCurrentRun) {
-      trackedCurrentRun = true;
-      analytics.trackRunStart(event.snapshot.mode, runStartedFromRetry, event.snapshot.skin);
-      runStartedFromRetry = false;
+    if (event.snapshot.phase === 'playing') {
+      secondChanceDismissedForCrash = false;
+      secondChanceActionLocked = false;
+      if (!trackedCurrentRun) {
+        trackedCurrentRun = true;
+        trackedRunEndThisRun = false;
+        analytics.trackRunStart(event.snapshot.mode, runStartedFromRetry, event.snapshot.skin);
+        runStartedFromRetry = false;
+      }
     } else if (event.snapshot.phase === 'title') {
+      secondChanceDismissedForCrash = false;
+      secondChanceActionLocked = false;
       trackedCurrentRun = false;
+      trackedRunEndThisRun = false;
     }
+  } else if (event.type === 'reviveStart') {
+    // Keep trackedCurrentRun = true & trackedRunEndThisRun = true so revives NEVER duplicate run_start or run_end
+    secondChanceDismissedForCrash = false;
+    secondChanceActionLocked = false;
+    trackedCurrentRun = true;
   } else if (event.type === 'launch' && event.isFirstJump) {
     analytics.trackFirstJumpLaunch(engine.mode, engine.stats.selectedSkin, event.timing);
   } else if (
@@ -1448,19 +2147,29 @@ engine.onEvent((event) => {
       score: event.score ?? engine.score,
     });
   } else if (event.type === 'crash' && event.snapshot && event.failReason) {
-    trackedCurrentRun = false;
-    analytics.trackRunEnd({
-      mode: event.snapshot.mode,
-      score: event.snapshot.score,
-      round: event.snapshot.tier + 1,
-      failReason: event.failReason,
-      durationSeconds: event.snapshot.runElapsed,
-      orb: event.snapshot.skin,
-      chronoCollectedCount: event.snapshot.chronoCollectedCount,
-      challengeId: event.snapshot.challenge?.id,
-      challengeTargetScore: event.snapshot.challenge?.targetScore,
-      challengeOutcome: event.snapshot.challengeOutcome,
-    });
+    if (event.snapshot.canRevive) {
+      secondChanceDismissedForCrash = false;
+      secondChanceActionLocked = false;
+      secondChanceGuardUntil = performance.now() + 450;
+    } else {
+      secondChanceDismissedForCrash = true;
+      secondChanceActionLocked = false;
+    }
+    if (!trackedRunEndThisRun) {
+      trackedRunEndThisRun = true;
+      analytics.trackRunEnd({
+        mode: event.snapshot.mode,
+        score: event.snapshot.score,
+        round: event.snapshot.tier + 1,
+        failReason: event.failReason,
+        durationSeconds: event.snapshot.runElapsed,
+        orb: event.snapshot.skin,
+        chronoCollectedCount: event.snapshot.chronoCollectedCount,
+        challengeId: event.snapshot.challenge?.id,
+        challengeTargetScore: event.snapshot.challenge?.targetScore,
+        challengeOutcome: event.snapshot.challengeOutcome,
+      });
+    }
   } else if (event.type === 'newBest' && event.snapshot) {
     analytics.trackRecordSet(event.snapshot.mode, event.snapshot.score);
   } else if (event.type === 'progressionUpdated' && event.progression) {
@@ -1494,15 +2203,18 @@ window.addEventListener('pointerdown', unlockAudio, { passive: true });
 window.addEventListener('click', unlockAudio, { passive: true });
 window.addEventListener('touchend', unlockAudio, { passive: true });
 
-// Unified zero-latency tap input (strictly guarded on title — ONLY PLAY button may start a run)
+// Unified zero-latency tap input (strictly guarded on title AND during Second Chance popup)
 function onPrimaryAction(fromRetryControl = false): void {
   if (isAnyModalOpen()) return;
   if (engine.phase === 'title') return;
+  if (isSecondChanceActive()) return;
   sound.unlock();
   if (engine.phase === 'gameover') {
     if (!engine.getSnapshot().canRestart) return;
     runStartedFromRetry = true;
     trackedCurrentRun = false;
+    trackedRunEndThisRun = false;
+    secondChanceDismissedForCrash = false;
     engine.handleTap();
     return;
   }
@@ -1672,6 +2384,7 @@ pauseRestartBtn.addEventListener('click', (e) => {
   sound.unlock();
   runStartedFromRetry = true;
   trackedCurrentRun = false;
+  trackedRunEndThisRun = false;
   engine.resetWorld('playing');
 });
 
@@ -1679,16 +2392,16 @@ pauseMenuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 pauseMenuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   trackedCurrentRun = false;
+  trackedRunEndThisRun = false;
   armTitlePlayGuard(320);
   engine.resetWorld('title');
 });
 
 pauseOverlay.addEventListener('pointerdown', (e) => {
   if ((e.target as HTMLElement).closest('button')) return;
+  // Require explicit TAP TO RESUME button (or Esc/P) so refocusing a backgrounded tab never auto-resumes
   e.stopPropagation();
   e.preventDefault();
-  sound.unlock();
-  engine.resume();
 });
 
 // Shop modal handlers
@@ -1714,14 +2427,199 @@ shopTabTrails.addEventListener('click', (e) => {
   e.stopPropagation();
   setShopTab('trails');
 });
+shopTabStyle.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setShopTab('style');
+});
 shopTabMusic.addEventListener('click', (e) => {
   e.stopPropagation();
   setShopTab('music');
 });
 
+shopDailyBonusBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  if (!engine.canClaimDailyAdBonus()) return;
+  openSimulatedAd({
+    placement: 'daily_shard_bonus',
+    title: 'DAILY BONUS SHARDS',
+    rewardDesc: `Receive +${DAILY_AD_BONUS_SHARDS} ◆ bonus shards (once per day, optional).`,
+    onReward: () => {
+      const res = engine.claimDailyAdBonus();
+      if (res.ok) {
+        sound.playShopUnlock();
+        showShopToast(`Claimed +${res.amount} ◆ Daily Bonus!`);
+        renderShopModal();
+      }
+    },
+    onAbort: (reason) => {
+      showShopToast(
+        reason === 'failed'
+          ? 'Simulated ad failed — no shards granted'
+          : 'Simulated ad cancelled — no shards granted',
+        true
+      );
+    },
+  });
+});
+
+// Simulated Rewarded Ad modal controls (strictly opt-in, cancellable, single-credit)
+simAdOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+simAdOverlay.addEventListener('click', (e) => e.stopPropagation());
+
+simAdClaimBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!simAdReady || !simAdSessionId) return;
+  const sid = simAdSessionId;
+  closeSimulatedAdModal();
+  simAds.complete(sid);
+});
+
+simAdCancelBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const sid = simAdSessionId;
+  closeSimulatedAdModal();
+  if (sid) simAds.cancel(sid);
+});
+
+simAdFailBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const sid = simAdSessionId;
+  closeSimulatedAdModal();
+  if (sid) simAds.fail(sid);
+});
+
+// Second Chance popup controls (no decision timeout, no backdrop retry, tap-through & double-spend guarded)
+secondChanceOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+});
+secondChanceOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
+});
+
+scAdBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+scAdBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!isSecondChanceActive() || simAdOpen || secondChanceActionLocked) return;
+  if (performance.now() < secondChanceGuardUntil) return;
+  sound.unlock();
+  const snap = engine.getSnapshot();
+  if (!snap.canRevive) return;
+  secondChanceActionLocked = true;
+  syncUI(snap);
+  const nextNum = snap.revivesUsed + 1;
+  openSimulatedAd({
+    placement: 'endless_revive',
+    title: `SECOND CHANCE (${nextNum}/${snap.maxRevives})`,
+    rewardDesc: 'Return to last safe orbit with score kept and a 3-second frozen countdown.',
+    onReward: () => {
+      const res = engine.reviveRun('ad');
+      secondChanceActionLocked = false;
+      if (res.ok) {
+        showGlobalToast(`Revived (${res.revivesUsed}/${snap.maxRevives})! 3s countdown on safe orbit`);
+      } else {
+        syncUI(engine.getSnapshot());
+      }
+    },
+    onAbort: (reason) => {
+      secondChanceActionLocked = false;
+      secondChanceDismissedForCrash = false;
+      syncUI(engine.getSnapshot());
+      showGlobalToast(
+        reason === 'failed'
+          ? 'Simulated ad failed — still on Second Chance, no charge'
+          : 'Simulated ad cancelled — still on Second Chance, no charge',
+        true
+      );
+    },
+  });
+});
+
+scShardsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+scShardsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!isSecondChanceActive() || simAdOpen || secondChanceActionLocked) return;
+  if (performance.now() < secondChanceGuardUntil) return;
+  sound.unlock();
+  const cost = engine.getNextReviveShardCost();
+  if (cost === null || engine.stats.shards < cost) {
+    showGlobalToast(cost !== null ? `Need ${cost - engine.stats.shards} more ◆` : 'Revive unavailable', true);
+    return;
+  }
+  secondChanceActionLocked = true;
+  const res = engine.reviveRun('shards');
+  if (res.ok) {
+    analytics.trackShardsSpent(cost, 'revive', `revive_${res.revivesUsed}`, engine.stats.shards);
+    showGlobalToast(`Revived (${res.revivesUsed}/2)! 3s countdown on safe orbit`);
+  } else {
+    secondChanceActionLocked = false;
+    syncUI(engine.getSnapshot());
+    showGlobalToast(res.reason ?? 'Cannot revive right now', true);
+  }
+});
+
+scRetryBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+scRetryBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!isSecondChanceActive() || simAdOpen || secondChanceActionLocked) return;
+  if (performance.now() < secondChanceGuardUntil) return;
+  sound.unlock();
+  secondChanceActionLocked = true;
+  secondChanceDismissedForCrash = false;
+  runStartedFromRetry = true;
+  trackedCurrentRun = false;
+  trackedRunEndThisRun = false;
+  engine.resetWorld('playing');
+});
+
+scFinishBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+scFinishBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!isSecondChanceActive() || simAdOpen || secondChanceActionLocked) return;
+  if (performance.now() < secondChanceGuardUntil) return;
+  sound.unlock();
+  secondChanceDismissedForCrash = true;
+  secondChanceActionLocked = false;
+  syncUI(engine.getSnapshot());
+});
+
+// Optional Post-Run Shard Doubling control (on regular Game Over results)
+doubleShardsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+doubleShardsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  const snap = engine.getSnapshot();
+  if (!snap.canDoubleRunShards || snap.runShards <= 0) return;
+  openSimulatedAd({
+    placement: 'double_run_shards',
+    title: 'DOUBLE RUN SHARDS',
+    rewardDesc: `Double this run's earned shards (+${snap.runShards} ◆ once per run).`,
+    onReward: () => {
+      const res = engine.doubleCurrentRunShards();
+      if (res.ok) {
+        sound.playShopUnlock();
+        showGlobalToast(`Doubled run shards: +${res.bonusAdded} ◆!`);
+      }
+    },
+    onAbort: (reason) => {
+      showGlobalToast(
+        reason === 'failed'
+          ? 'Simulated ad failed — 0 bonus shards'
+          : 'Simulated ad cancelled — 0 bonus shards',
+        true
+      );
+    },
+  });
+});
+
 // Top 3 Records modal handlers
 function openRecordsForCurrentMode(): void {
-  activeRecordsTab = engine.mode === 'daily' ? 'daily' : 'endless';
+  activeRecordsTab =
+    engine.mode === 'daily'
+      ? 'daily'
+      : engine.phase === 'gameover' && engine.getSnapshot().revivesUsed > 0
+        ? 'revived'
+        : 'endless';
   selectedDailyRecordDate = engine.stats.dailyDate;
   setActiveModal('records');
 }
@@ -1762,6 +2660,12 @@ recordsOverlay.addEventListener('click', (e) => {
 recordsTabEndless.addEventListener('click', (e) => {
   e.stopPropagation();
   activeRecordsTab = 'endless';
+  renderRecordsModal();
+});
+
+recordsTabRevived.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeRecordsTab = 'revived';
   renderRecordsModal();
 });
 
@@ -1988,6 +2892,13 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.code === 'Escape') {
+    if (simAdOpen) {
+      e.preventDefault();
+      const sid = simAdSessionId;
+      closeSimulatedAdModal();
+      if (sid) simAds.cancel(sid);
+      return;
+    }
     if (isAnyModalOpen()) {
       e.preventDefault();
       setActiveModal('none');
@@ -2001,6 +2912,10 @@ window.addEventListener('keydown', (e) => {
     }
   }
   if (isAnyModalOpen()) return;
+  if (isSecondChanceActive()) {
+    // Prevent hidden keyboard retry shortcuts on Second Chance; native focused button activation still works
+    return;
+  }
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
     // On Title screen, global keyboard shortcuts NEVER start a run (keeps native Enter/Space on focused PLAY accessible)
     if (engine.phase === 'title') {
@@ -2074,12 +2989,15 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('blur', () => {
-  if (engine.phase === 'playing' && !engine.paused) {
-    engine.pause();
-  }
+  handleAppBackground();
+});
+
+document.addEventListener('freeze', () => {
+  handleAppBackground();
 });
 
 window.addEventListener('pagehide', () => {
+  handleAppBackground();
   analytics.flushSession();
 });
 
@@ -2090,6 +3008,12 @@ initNativeBridge({
     handleIncomingChallenge(url, 'deep_link');
   },
   onBackButton: () => {
+    if (simAdOpen) {
+      const sid = simAdSessionId;
+      closeSimulatedAdModal();
+      if (sid) simAds.cancel(sid);
+      return true;
+    }
     if (isAnyModalOpen()) {
       setActiveModal('none');
       return true;
@@ -2100,6 +3024,12 @@ initNativeBridge({
       return true;
     }
     if (engine.phase === 'gameover') {
+      if (isSecondChanceActive()) {
+        secondChanceDismissedForCrash = true;
+        secondChanceActionLocked = false;
+        syncUI(engine.getSnapshot());
+        return true;
+      }
       engine.resetWorld('title');
       return true;
     }
@@ -2143,9 +3073,23 @@ function frame(now: number): void {
   engine.update(dt);
   renderer.render(engine);
 
-  // Sync live green aim pill text with orb alignment during first 3 jumps (zero unnecessary DOM writes)
-  if (engine.phase === 'playing' && !engine.paused && engine.successfulJumps < AIM_ASSIST_JUMP_COUNT) {
-    const aligned = engine.getAimAssistInfo().aligned;
+  if (activeModal === 'shop' && shopPreviewCtx) {
+    renderShopPreviewFrame(
+      shopPreviewCtx,
+      shopPreviewCanvas.width,
+      shopPreviewCanvas.height,
+      now / 1000,
+      previewOrbId,
+      previewTrailId,
+      previewTrailColorId,
+      engine.stats.selectedAura
+    );
+  }
+
+  // Sync live green aim pill text ONLY during initial onboarding run (never repeats after completion)
+  const aimInfo = engine.getAimAssistInfo();
+  if (aimInfo.active && !engine.paused) {
+    const aligned = aimInfo.aligned;
     const stepLabel = `${engine.successfulJumps + 1}/${AIM_ASSIST_JUMP_COUNT}`;
     const key = `${aligned ? '1' : '0'}-${stepLabel}`;
     if (key !== lastAimHintKey) {

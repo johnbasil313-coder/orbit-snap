@@ -6,9 +6,55 @@ export type OrbMode = 'orbit' | 'flying';
 
 export type RingKind = 'normal' | 'turbo' | 'glitch' | 'warp';
 
-export type OrbSkinId = 'pulse' | 'solar' | 'ghost' | 'prism';
+export type OrbSkinId =
+  | 'pulse'
+  | 'solar'
+  | 'ghost'
+  | 'prism'
+  | 'inferno'
+  | 'frost'
+  | 'terra'
+  | 'saturn'
+  | 'eclipse'
+  | 'thunder_god'
+  | 'galaxy'
+  | 'black_hole'
+  | 'celestial_king';
 
-export type TrailStyleId = 'ribbon' | 'lightning' | 'starburst' | 'matrix';
+export type TrailStyleId =
+  | 'ribbon'
+  | 'lightning'
+  | 'starburst'
+  | 'matrix'
+  | 'firestorm'
+  | 'aurora'
+  | 'ice_shatter'
+  | 'rainbow_rush'
+  | 'solar_flare'
+  | 'cosmic_dust'
+  | 'phantom'
+  | 'dragon_breath'
+  | 'supernova'
+  | 'dark_matter'
+  | 'winter_solstice';
+
+export type TrailColorId =
+  | 'default'
+  | 'neon_cyan'
+  | 'crimson_blaze'
+  | 'emerald_pulse'
+  | 'royal_gold'
+  | 'ultraviolet';
+
+export type ProfileFrameId = 'none' | 'plasma_pulse' | 'solar_halo' | 'prism_ring';
+
+export type ShopUnlockKind = 'free' | 'milestone' | 'shards' | 'ads' | 'seasonal';
+
+export interface ActiveTrialState {
+  itemId: string;
+  runsRemaining: number;
+  source: 'ad_trial' | 'shard_rental';
+}
 
 export type CosmeticAuraId =
   | 'none'
@@ -35,7 +81,7 @@ export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold' | 'prism';
 
 export type ShotOutcome = 'perfect' | 'snap' | 'turbo' | 'graze' | 'crash';
 
-export type AssistReason = 'recovery' | 'chrono';
+export type AssistReason = 'recovery' | 'chrono' | 'revive';
 
 export interface AimAssistInfo {
   active: boolean;
@@ -110,8 +156,13 @@ export interface OrbSkinDef {
   /** Detailed bullet-level ability breakdown for the Orbs drawer */
   abilityBullets: readonly string[];
   unlockHint: string;
+  unlockKind?: ShopUnlockKind;
+  shardCost?: number;
+  adCost?: number;
+  classicScoreMilestone?: number;
   coreColor: string;
   trailColor: string;
+  secondaryColor?: string;
   perks: SkinPerks;
   isUnlocked: (stats: PersistentStats) => boolean;
   getProgressText: (stats: PersistentStats) => string;
@@ -303,6 +354,28 @@ export interface ShopTrailDef {
   desc: string;
   cost: number;
   accent: string;
+  unlockKind?: ShopUnlockKind;
+  adCost?: number;
+  roundMilestone?: number;
+  seasonalTag?: string;
+}
+
+export interface TrailColorDef {
+  id: TrailColorId;
+  name: string;
+  desc: string;
+  cost: number;
+  hex: string | null;
+  swatch: string;
+}
+
+export interface ProfileFrameDef {
+  id: ProfileFrameId;
+  name: string;
+  desc: string;
+  cost: number;
+  accent: string;
+  cssClass: string;
 }
 
 export interface ShopAudioDef {
@@ -356,6 +429,14 @@ export interface LeaderboardEntry {
   orb: OrbSkinId | null;
   round: number | null;
   bestStreak: number | null;
+  /** Sanitized guest nickname snapshotted at run completion (null for legacy or anonymous runs) */
+  nickname?: string | null;
+  /** Number of revives used (only populated on topRevivedEndless entries) */
+  revivesUsed?: number;
+  /** Classic score before first revive (optional metadata for topRevivedEndless entries) */
+  classicScore?: number;
+  /** Internal deduplication token so reviving twice updates the same run's revived Top 3 slot */
+  runToken?: string;
   legacy?: boolean;
 }
 
@@ -369,15 +450,36 @@ export interface PersistentStats {
   shards: number;
   bestGhost: GhostPoint[];
   dailyBestGhost: GhostPoint[];
-  /** Local Top 3 Endless scores */
+  /** Local Top 3 Classic Endless scores (strictly unrevived first-failure scores) */
   topEndless: LeaderboardEntry[];
+  /** Local Top 3 Revived Endless scores (strictly separated from Classic Top 3) */
+  topRevivedEndless: LeaderboardEntry[];
   /** Local Top 3 Daily scores stored separately per YYYY-MM-DD date */
   dailyTopByDate: Record<string, LeaderboardEntry[]>;
   selectedSkin: OrbSkinId;
+  /** Permanently purchased or ad-unlocked cosmetic orbs */
+  ownedOrbs: OrbSkinId[];
   ownedTrails: TrailStyleId[];
   selectedTrail: TrailStyleId;
+  ownedTrailColors: TrailColorId[];
+  selectedTrailColor: TrailColorId;
+  ownedProfileFrames: ProfileFrameId[];
+  selectedProfileFrame: ProfileFrameId;
+  legendarySetOwned: boolean;
+  /** Persistent simulated rewarded ad credits toward permanent ad-unlock items (keyed by item id) */
+  adUnlockProgress: Record<string, number>;
+  /** Active temporary orb trial (3-run ad trial or 10-shard rental) */
+  activeOrbTrial: ActiveTrialState | null;
+  /** Active temporary trail trial (3-run ad trial) */
+  activeTrailTrial: ActiveTrialState | null;
+  /** YYYY-MM-DD date when optional daily simulated ad shard bonus was last claimed */
+  dailyBonusDate: string | null;
+  /** Highest Round reached (1-indexed, for Round 10 Dark Matter trail unlock) */
+  highestRoundReached: number;
   ownedAudioThemes: AudioThemeId[];
   selectedAudioTheme: AudioThemeId;
+  /** Last selected non-challenge mode persisted across reloads ('endless' | 'daily') */
+  selectedMode: 'endless' | 'daily';
   /** Alpha 1.2 local optional guest nickname (never transmitted; zero PII in analytics) */
   guestNickname: string;
   /** Alpha 1.2 persistent XP earned from successful play, missions & achievements */
@@ -406,8 +508,12 @@ export interface GameSnapshot {
   runSeed: string;
   skin: OrbSkinId;
   trail: TrailStyleId;
+  trailColor: TrailColorId;
+  profileFrame: ProfileFrameId;
   aura: CosmeticAuraId;
   audioTheme: AudioThemeId;
+  activeOrbTrial: ActiveTrialState | null;
+  activeTrailTrial: ActiveTrialState | null;
   guestNickname: string;
   xp: number;
   level: number;
@@ -435,8 +541,23 @@ export interface GameSnapshot {
   isNewBest: boolean;
   /** Rank achieved on Game Over in Endless or Today's Daily Top 3 (1 | 2 | 3 | null) */
   runRank: 1 | 2 | 3 | null;
+  /** Rank achieved in separate Revived Endless Top 3 (only when revivesUsed > 0) */
+  revivedRunRank: 1 | 2 | 3 | null;
   topEndless: LeaderboardEntry[];
+  topRevivedEndless: LeaderboardEntry[];
   todayDailyTop: LeaderboardEntry[];
+  /** Revive state (Endless after tutorial only; max 2 revives per run) */
+  revivesUsed: number;
+  maxRevives: number;
+  canRevive: boolean;
+  nextReviveShardCost: number | null;
+  reviveCountdown: number;
+  reviveShieldActive: boolean;
+  /** First-failure Classic score locked once before any revive */
+  classicRunScore: number | null;
+  /** Optional post-run shard doubling via 1 simulated rewarded ad (once per run) */
+  canDoubleRunShards: boolean;
+  runShardsDoubled: boolean;
   streak: number;
   maxRunStreak: number;
   feverActive: boolean;
@@ -488,6 +609,8 @@ export type GameEventType =
   | 'chronoDeathAfter'
   | 'shieldSave'
   | 'freeRecovery'
+  | 'reviveStart'
+  | 'reviveShieldSave'
   | 'timingFeedback'
   | 'pauseChange'
   | 'pbClose5'

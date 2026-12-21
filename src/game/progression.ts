@@ -215,6 +215,10 @@ export interface RunProgressionInput {
   maxRunStreak: number;
   runGrazes: number;
   runMidflightShards: number;
+  /** When false (delta progression after a revive), do not increment "Complete N runs" mission again */
+  countRunMission?: boolean;
+  /** Optional round already rewarded on an earlier crash of the same run (prevents duplicate round XP) */
+  priorRoundRewarded?: number;
 }
 
 export const ACHIEVEMENTS: readonly AchievementDef[] = [
@@ -366,7 +370,8 @@ export function computeRunBaseXp(run: RunProgressionInput): number {
   const perfectXp = run.runPerfects * 8;
   const grazeXp = run.runGrazes * 6;
   const shardXp = run.runMidflightShards * 5;
-  const roundBonus = Math.max(0, run.round - 1) * 10;
+  const baseRound = Math.max(1, run.priorRoundRewarded ?? 1);
+  const roundBonus = Math.max(0, run.round - baseRound) * 10;
   return jumpXp + perfectXp + grazeXp + shardXp + roundBonus;
 }
 
@@ -412,7 +417,7 @@ export function applyRunProgression(
         delta = run.successfulJumps;
         break;
       case 'runs':
-        delta = hasRealPlay ? 1 : 0;
+        delta = run.countRunMission === false ? 0 : hasRealPlay ? 1 : 0;
         break;
       case 'perfects':
         delta = run.runPerfects;

@@ -5,15 +5,15 @@ import {
   CHRONO_DURATION_JUMPS,
   FEVER_CAPTURE_MULTIPLIER,
   FEVER_COLOR,
-  FEVER_GLOW,
   GLITCH_RING_COLOR,
   GRAVITY_WELL_COLOR,
   RIVAL_GHOST_COLOR,
   TURBO_RING_COLOR,
   WARP_RING_COLOR,
   WORLD_WIDTH,
-  getSkinDef,
 } from './constants';
+import { drawStyledOrbBody, drawStyledOrbTrail, resolveOrbPrimaryColor } from './cosmeticRenderer';
+import { getEffectiveOrbId, getEffectiveTrailId } from './cosmetics';
 import type { OrbitSnapEngine } from './engine';
 import {
   clamp,
@@ -272,6 +272,38 @@ export class OrbitSnapRenderer {
       ctx.globalAlpha = engine.flashAlpha;
       ctx.fillStyle = engine.flashColor;
       ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    // 13. Endless Revive 3-second countdown overlay (world safely frozen)
+    if (engine.phase === 'playing' && engine.reviveCountdown > 0) {
+      const countNum = Math.max(1, Math.ceil(engine.reviveCountdown));
+      const frac = engine.reviveCountdown - Math.floor(engine.reviveCountdown);
+      const scale = 1 + frac * 0.16;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(5, 8, 22, 0.46)';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.translate(w * 0.5, h * 0.46);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillStyle = '#38f2ff';
+      ctx.font = '800 12px "Inter", system-ui, -apple-system, sans-serif';
+      ctx.fillText('REVIVING ON SAFE ORBIT', 0, -54);
+
+      ctx.save();
+      ctx.scale(scale, scale);
+      this.setGlow(ctx, '#38f2ff', 22);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 72px "Inter", system-ui, -apple-system, sans-serif';
+      ctx.fillText(String(countNum), 0, 0);
+      ctx.restore();
+
+      ctx.fillStyle = '#cfe0ff';
+      ctx.font = '700 11px "Inter", system-ui, -apple-system, sans-serif';
+      ctx.fillText('GET READY • SCORE KEPT', 0, 52);
       ctx.restore();
     }
 
@@ -1101,18 +1133,27 @@ export class OrbitSnapRenderer {
   ): void {
     const orb = engine.orb;
     const palette = engine.palette;
-    const skin = getSkinDef(engine.stats.selectedSkin);
-    const prismColor = `hsl(${Math.floor((engine.elapsed * 180) % 360)}, 95%, 64%)`;
-    const orbColor = engine.feverActive
-      ? FEVER_COLOR
-      : skin.id === 'pulse'
-        ? palette.primary
-        : skin.id === 'prism'
-          ? prismColor
-          : skin.coreColor;
+    const effectiveSkinId = getEffectiveOrbId(engine.stats);
+    const effectiveTrailId = getEffectiveTrailId(engine.stats);
+    const orbColor = resolveOrbPrimaryColor(
+      effectiveSkinId,
+      engine.elapsed,
+      palette.primary,
+      engine.feverActive
+    );
 
     if (orb.trail.length > 1) {
-      this.drawOrbTrail(ctx, engine, skin.id, orbColor);
+      drawStyledOrbTrail(
+        ctx,
+        orb.trail,
+        orb.radius,
+        effectiveSkinId,
+        effectiveTrailId,
+        engine.stats.selectedTrailColor,
+        orbColor,
+        engine.elapsed,
+        (col, blur) => this.setGlow(ctx, col, blur)
+      );
     }
 
     if (!orb.alive) return;
@@ -1193,23 +1234,17 @@ export class OrbitSnapRenderer {
     // Visual-only level-unlocked cosmetic orb aura (zero gameplay/hitbox effect)
     this.drawCosmeticAura(ctx, engine, orb.x, orb.y, orb.radius);
 
-    // Outer neon bloom + bright core
-    ctx.save();
-    const bloomR = orb.radius * (engine.feverActive ? 3.2 : 2.6);
-    const bloom = ctx.createRadialGradient(orb.x, orb.y, 1, orb.x, orb.y, bloomR);
-    bloom.addColorStop(0, '#ffffff');
-    bloom.addColorStop(0.32, orbColor);
-    bloom.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = bloom;
-    ctx.beginPath();
-    ctx.arc(orb.x, orb.y, bloomR, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(orb.x, orb.y, orb.radius * 0.78, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // Distinct animated orb body (compact around radius; never obscures aim arc/sightline)
+    drawStyledOrbBody(
+      ctx,
+      orb.x,
+      orb.y,
+      orb.radius,
+      effectiveSkinId,
+      orbColor,
+      engine.elapsed,
+      engine.feverActive
+    );
   }
 
   /** Strictly visual level-unlocked orb auras — zero hitbox, physics, or aiming impact */
@@ -1305,162 +1340,6 @@ export class OrbitSnapRenderer {
       ctx.stroke();
     }
 
-    ctx.restore();
-  }
-
-  private drawOrbTrail(
-    ctx: CanvasRenderingContext2D,
-    engine: OrbitSnapEngine,
-    skinId: string,
-    orbColor: string
-  ): void {
-    const orb = engine.orb;
-    const skin = getSkinDef(engine.stats.selectedSkin);
-    const trailStyle = engine.stats.selectedTrail;
-
-    const colorAt = (pt: (typeof orb.trail)[number]): string =>
-      pt.fever
-        ? FEVER_GLOW
-        : skinId === 'prism'
-          ? `hsl(${Math.floor(pt.hue ?? 180)}, 95%, 62%)`
-          : skinId === 'pulse'
-            ? orbColor
-            : skin.trailColor;
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    if (trailStyle === 'lightning') {
-      const pts: { x: number; y: number; life: number; color: string }[] = [];
-      for (let i = 0; i < orb.trail.length; i++) {
-        const curr = orb.trail[i];
-        const prev = orb.trail[Math.max(0, i - 1)];
-        const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
-        const dx = curr.x - prev.x;
-        const dy = curr.y - prev.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
-        const jitter =
-          i === orb.trail.length - 1
-            ? 0
-            : Math.sin(i * 17.3 + engine.elapsed * 46) * 7.5 * (1 - life * 0.35);
-        pts.push({
-          x: curr.x + nx * jitter,
-          y: curr.y + ny * jitter,
-          life,
-          color: curr.fever ? FEVER_COLOR : '#7ce8ff',
-        });
-      }
-
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1];
-        const b = pts[i];
-        ctx.strokeStyle = b.color;
-        this.setGlow(ctx, b.color, 10);
-        ctx.globalAlpha = b.life * 0.72;
-        ctx.lineWidth = Math.max(1.4, 4.8 * b.life);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.shadowBlur = 0;
-        ctx.globalAlpha = b.life * 0.9;
-        ctx.lineWidth = Math.max(0.8, 1.7 * b.life);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-      ctx.restore();
-      return;
-    }
-
-    if (trailStyle === 'starburst') {
-      for (let i = 1; i < orb.trail.length; i += 2) {
-        const curr = orb.trail[i];
-        const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
-        const starColor = curr.fever ? FEVER_COLOR : i % 4 === 0 ? '#ffffff' : colorAt(curr);
-        const r = Math.max(2.2, orb.radius * 1.15 * life);
-        const rot = engine.elapsed * 3.5 + i * 0.7;
-
-        ctx.save();
-        ctx.translate(curr.x, curr.y);
-        ctx.rotate(rot);
-        ctx.globalAlpha = life * 0.85;
-        ctx.fillStyle = starColor;
-        ctx.beginPath();
-        for (let k = 0; k < 8; k++) {
-          const rad = k % 2 === 0 ? r : r * 0.28;
-          const ang = (k * Math.PI) / 4;
-          const px = Math.cos(ang) * rad;
-          const py = Math.sin(ang) * rad;
-          if (k === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.restore();
-      return;
-    }
-
-    if (trailStyle === 'matrix') {
-      const glyphs = '01ﾊﾐﾋｰｳｼﾅﾓ';
-      ctx.font = '700 10px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (let i = 0; i < orb.trail.length; i += 2) {
-        const curr = orb.trail[i];
-        const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
-        const dropY = curr.y + curr.age * 42;
-        const dropColor = curr.fever ? FEVER_COLOR : '#2dff9b';
-        const ch = glyphs[(i + Math.floor(engine.elapsed * 14)) % glyphs.length];
-
-        ctx.strokeStyle = dropColor;
-        ctx.globalAlpha = life * 0.35;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(curr.x, curr.y);
-        ctx.lineTo(curr.x, dropY);
-        ctx.stroke();
-
-        ctx.fillStyle = life > 0.7 ? '#d8ffe9' : dropColor;
-        ctx.globalAlpha = life * 0.9;
-        ctx.fillText(ch, curr.x, dropY);
-      }
-      ctx.restore();
-      return;
-    }
-
-    for (let i = 1; i < orb.trail.length; i++) {
-      const prev = orb.trail[i - 1];
-      const curr = orb.trail[i];
-      const life = clamp(1 - curr.age / curr.maxAge, 0, 1);
-      const segColor = colorAt(curr);
-
-      if (skinId === 'ghost' && i % 3 === 0) {
-        ctx.strokeStyle = segColor;
-        ctx.globalAlpha = life * 0.42;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(curr.x, curr.y, Math.max(2, orb.radius * 0.85 * life), 0, Math.PI * 2);
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = segColor;
-        ctx.globalAlpha = life * 0.54;
-        ctx.lineWidth = Math.max(1.5, orb.radius * 1.55 * life);
-        ctx.beginPath();
-        ctx.moveTo(prev.x, prev.y);
-        ctx.lineTo(curr.x, curr.y);
-        ctx.stroke();
-      }
-    }
     ctx.restore();
   }
 

@@ -430,6 +430,193 @@ export function getDifficultyForIndex(index: number, score = 0): DifficultyParam
   };
 }
 
+/**
+ * Endless balance test curve keyed strictly to encountered ring/jump index (never score bonuses or lookahead):
+ * - Jumps 0–3:  Gentle rhythm & static rings
+ * - Jumps 4–7:  Stage 1 — Speed ramp only (still static, 0 blockers)
+ * - Jumps 8–12: Stage 2 — Introduce horizontal drift (spin speed plateau, 0 blockers)
+ * - Jumps 13–18: Stage 3 — Introduce 1 blocker staggered against drift (static blocker intro first)
+ * - Jumps 19–26: Stage 4 — Progressive combination (drift + blockers + special rings, late laser intro)
+ * - Jumps 27+:  Stage 5 — Smooth asymptotic endurance (all hazards combined)
+ */
+export function getEndlessJumpDifficulty(
+  index: number,
+  rng: () => number = Math.random
+): DifficultyParams {
+  if (index <= 0) {
+    return {
+      tier: 0,
+      radius: 56,
+      angularSpeed: 1.78,
+      verticalGap: 204,
+      driftAmp: 0,
+      driftAmpY: 0,
+      driftSpeed: 0,
+      pulseAmp: 0,
+      pulseSpeed: 0,
+      decayTotal: Number.POSITIVE_INFINITY,
+      blockerCount: 0,
+      blockerSpeed: 0,
+      specialRingChance: 0,
+      laserGateChance: 0,
+      gravityWellChance: 0,
+      shardChance: 0,
+    };
+  }
+
+  const shardChance = index >= 2 ? 0.46 : 0;
+
+  // Stage 0 (Jumps 1–3): Gentle rhythm & static rings
+  if (index <= 3) {
+    const t = clamp((index - 1) / 2, 0, 1);
+    return {
+      tier: 0,
+      radius: lerp(55, 53, t),
+      angularSpeed: lerp(1.78, 1.9, t),
+      verticalGap: lerp(202, 208, t),
+      driftAmp: 0,
+      driftAmpY: 0,
+      driftSpeed: 0,
+      pulseAmp: 0,
+      pulseSpeed: 0,
+      decayTotal: lerp(7.2, 6.4, t),
+      blockerCount: 0,
+      blockerSpeed: 0,
+      specialRingChance: 0,
+      laserGateChance: 0,
+      gravityWellChance: 0,
+      shardChance,
+    };
+  }
+
+  // Stage 1 (Jumps 4–7): Speed ramp only (strictly static, zero blockers)
+  if (index <= 7) {
+    const t = clamp((index - 4) / 3, 0, 1);
+    return {
+      tier: 0,
+      radius: lerp(52.5, 50, t),
+      angularSpeed: lerp(1.94, 2.18, t),
+      verticalGap: lerp(208, 214, t),
+      driftAmp: 0,
+      driftAmpY: 0,
+      driftSpeed: 0,
+      pulseAmp: 0,
+      pulseSpeed: 0,
+      decayTotal: lerp(6.2, 5.4, t),
+      blockerCount: 0,
+      blockerSpeed: 0,
+      specialRingChance: 0,
+      laserGateChance: 0,
+      gravityWellChance: 0,
+      shardChance,
+    };
+  }
+
+  // Stage 2 (Jumps 8–12): Introduce gentle horizontal drift (spin speed plateau, zero blockers)
+  if (index <= 12) {
+    const t = clamp((index - 8) / 4, 0, 1);
+    const driftChance = lerp(0.45, 0.72, t);
+    const hasDrift = index === 8 || rng() < driftChance;
+    return {
+      tier: 1,
+      radius: lerp(49.5, 48, t),
+      angularSpeed: lerp(2.18, 2.26, t),
+      verticalGap: lerp(214, 220, t),
+      driftAmp: hasDrift ? lerp(15, 28, t) : 0,
+      driftAmpY: 0,
+      driftSpeed: hasDrift ? lerp(1.25, 1.55, t) : 0,
+      pulseAmp: 0,
+      pulseSpeed: 0,
+      decayTotal: lerp(5.2, 4.7, t),
+      blockerCount: 0,
+      blockerSpeed: 0,
+      specialRingChance: 0,
+      laserGateChance: 0,
+      gravityWellChance: 0,
+      shardChance,
+    };
+  }
+
+  // Stage 3 (Jumps 13–18): Introduce 1 blocker staggered against drift (static blocker intro first)
+  if (index <= 18) {
+    const t = clamp((index - 13) / 5, 0, 1);
+    const blockerChance = lerp(0.3, 0.48, t);
+    const hasBlocker = index === 13 || rng() < blockerChance;
+    const driftAmp = hasBlocker
+      ? index <= 15
+        ? 0
+        : lerp(10, 16, clamp((index - 16) / 2, 0, 1))
+      : lerp(26, 38, t);
+    const driftSpeed =
+      driftAmp > 0 ? (hasBlocker ? 1.25 : lerp(1.55, 1.85, t)) : 0;
+    return {
+      tier: 1,
+      radius: lerp(47.5, 45, t),
+      angularSpeed: lerp(2.26, 2.38, t),
+      verticalGap: lerp(220, 226, t),
+      driftAmp,
+      driftAmpY: 0,
+      driftSpeed,
+      pulseAmp: 0,
+      pulseSpeed: 0,
+      decayTotal: lerp(4.6, 4.15, t),
+      blockerCount: hasBlocker ? 1 : 0,
+      blockerSpeed: hasBlocker ? lerp(1.35, 1.65, t) : 0,
+      specialRingChance: 0,
+      laserGateChance: 0,
+      gravityWellChance: 0,
+      shardChance,
+    };
+  }
+
+  // Stage 4 (Jumps 19–26): Combine progressively (drift + blockers + special rings + late lasers)
+  if (index <= 26) {
+    const t = clamp((index - 19) / 7, 0, 1);
+    const hasBlocker = index % 2 === 1;
+    return {
+      tier: index >= 23 ? 3 : 2,
+      radius: lerp(44.5, 42, t),
+      angularSpeed: lerp(2.4, 2.65, t),
+      verticalGap: lerp(226, 234, t),
+      driftAmp: lerp(32, 48, t),
+      driftAmpY: index % 4 === 0 ? lerp(10, 16, t) : 0,
+      driftSpeed: lerp(1.85, 2.2, t),
+      pulseAmp: 0,
+      pulseSpeed: 0,
+      decayTotal: lerp(4.1, 3.55, t),
+      blockerCount: hasBlocker ? 1 : 0,
+      blockerSpeed: hasBlocker ? lerp(1.65, 1.95, t) : 0,
+      specialRingChance: lerp(0.32, 0.52, t),
+      laserGateChance: index >= 23 ? 0.3 : 0,
+      gravityWellChance: 0,
+      shardChance,
+    };
+  }
+
+  // Stage 5 (Jumps 27+): Mastery endurance with smooth asymptotic speed cap
+  const extra = index - 27;
+  const u = 1 - Math.exp(-extra / 14);
+  const blockerCount = extra >= 6 && index % 3 === 0 ? 2 : 1;
+  return {
+    tier: index >= 31 ? 4 : 3,
+    radius: Math.max(40, lerp(42, 40, u)),
+    angularSpeed: lerp(2.65, 3.05, u),
+    verticalGap: lerp(234, 246, u),
+    driftAmp: lerp(44, 56, u),
+    driftAmpY: index % 3 === 0 ? lerp(14, 22, u) : 0,
+    driftSpeed: lerp(2.2, 2.6, u),
+    pulseAmp: index >= 30 ? lerp(4, 6.5, u) : 0,
+    pulseSpeed: index >= 30 ? lerp(2.2, 2.7, u) : 0,
+    decayTotal: Math.max(2.65, lerp(3.5, 2.65, u)),
+    blockerCount,
+    blockerSpeed: lerp(1.95, 2.35, u),
+    specialRingChance: 0.55,
+    laserGateChance: 0.38,
+    gravityWellChance: index >= 31 ? 0.36 : 0,
+    shardChance,
+  };
+}
+
 export function buildBlockers(
   ringId: number,
   count: number,
@@ -585,10 +772,13 @@ export function generateNextRing(
   prevRing: Ring,
   nextId: number,
   rng: () => number = Math.random,
-  score = 0
+  score = 0,
+  useEndlessJumpCurve = false
 ): GeneratedStep {
   const index = prevRing.index + 1;
-  const diff = getDifficultyForIndex(index, score);
+  const diff = useEndlessJumpCurve
+    ? getEndlessJumpDifficulty(index, rng)
+    : getDifficultyForIndex(index, score);
 
   const radiusJitter = index <= 3 ? 0 : (rng() * 2 - 1) * 3.5;
   const baseRadius = clamp(diff.radius + radiusJitter, 32, 56);
@@ -700,11 +890,14 @@ export function createChronoCrystalBetween(
   prevRing: Ring,
   nextRing: Ring,
   id: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  exactFraction?: number
 ): ChronoCrystal | null {
+  const originX = prevRing.captured ? prevRing.x : prevRing.baseX;
+  const originY = prevRing.captured ? prevRing.y : prevRing.baseY;
   const perfectAngle = computePerfectLaunchAngle(
-    prevRing.baseX,
-    prevRing.baseY,
+    originX,
+    originY,
     prevRing.baseRadius,
     prevRing.direction,
     nextRing.baseX,
@@ -712,12 +905,12 @@ export function createChronoCrystalBetween(
   );
   if (perfectAngle === null) return null;
   const start = getOrbitPosition(
-    prevRing.baseX,
-    prevRing.baseY,
+    originX,
+    originY,
     prevRing.baseRadius,
     perfectAngle
   );
-  const frac = 0.44 + rng() * 0.16;
+  const frac = typeof exactFraction === 'number' ? clamp(exactFraction, 0.3, 0.7) : 0.44 + rng() * 0.16;
   return {
     id,
     x: lerp(start.x, nextRing.baseX, frac),

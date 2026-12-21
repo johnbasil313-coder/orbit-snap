@@ -33,12 +33,28 @@ import {
   getAudioThemeDef,
   getMedalForScore,
   getPaletteForScore,
-  getSkinDef,
   getTierForScore,
   getTierLabel,
   getTodayDateString,
-  getTrailDef,
 } from './constants';
+import {
+  AD_TRIAL_RUNS,
+  DAILY_AD_BONUS_SHARDS,
+  LEGENDARY_SET,
+  MAX_REVIVES_PER_RUN,
+  ORB_RENTAL_COST,
+  ORB_RENTAL_RUNS,
+  REVIVE_COUNTDOWN_SECONDS,
+  REVIVE_SHARD_COSTS,
+  getAnyOrbDef,
+  getAnyTrailDef,
+  getEffectiveOrbId,
+  getEffectiveTrailId,
+  getProfileFrameDef,
+  getTrailColorDef,
+  isOrbPermanentlyUnlocked,
+  isTrailPermanentlyUnlocked,
+} from './cosmetics';
 import { generateRunSeed } from './challenge';
 import {
   clamp,
@@ -50,6 +66,7 @@ import {
   evaluateLaunchTiming,
   generateNextRing,
   getDifficultyForIndex,
+  getEndlessJumpDifficulty,
   getLaserGateState,
   getOrbitPosition,
   getSatellitePosition,
@@ -100,6 +117,7 @@ import type {
   Palette,
   Particle,
   PersistentStats,
+  ProfileFrameId,
   Ring,
   RunProgressionSnapshot,
   Shockwave,
@@ -107,6 +125,7 @@ import type {
   ShotOutcome,
   SkinPerks,
   Star,
+  TrailColorId,
   TrailStyleId,
   WarpBeam,
 } from './types';
@@ -178,7 +197,25 @@ export class OrbitSnapEngine {
   public isNewBest = false;
   public runStartBestScore = 0;
   public runRank: 1 | 2 | 3 | null = null;
+  public revivedRunRank: 1 | 2 | 3 | null = null;
   public failReason: FailReason | null = null;
+  /** Phase 2 Endless Revive state (max 2 revives after tutorial; Endless only; zero post-revive jump shield) */
+  public revivesUsedThisRun = 0;
+  public reviveCountdown = 0;
+  public reviveJumpShield = false;
+  public classicRunScore: number | null = null;
+  private classicRecordedThisRun = false;
+  private currentRunToken = '';
+  private trialConsumedThisRun = false;
+  public runShardsDoubled = false;
+  private runSeq = 0;
+  /** Delta-progression cursors to guarantee zero duplicate XP/missions/shards across revives */
+  private appliedProgJumps = 0;
+  private appliedProgPerfects = 0;
+  private appliedProgGrazes = 0;
+  private appliedProgShards = 0;
+  private appliedProgScore = 0;
+  private appliedProgRound = 1;
   public wasAlmostMiss = false;
   public lastLaunchTiming: LaunchTimingFeedback | null = null;
   public freeRecoveryAvailable = false;
@@ -191,9 +228,12 @@ export class OrbitSnapEngine {
   public activeGhostTimeline: GhostPoint[] = [];
   public paceDelta: number | null = null;
 
-  /** Alpha 1.1 Chrono Crystal state (Endless Round 2+ only) */
+  /** Alpha 1.1 / Endless Balance Test Chrono Crystal state */
   public chronoJumpsRemaining = 0;
   public chronoCollectedCount = 0;
+  /** Guaranteed first Chrono Crystal target ring index in jumps 8–12 (Endless only; -1 in Daily/Challenge) */
+  public guaranteedChronoRingIndex = -1;
+  private guaranteedChronoSpawned = false;
   private chronoPendingLand = false;
   private chronoTrackingActive = false;
   private chronoJumpsSincePickup = 0;
@@ -236,6 +276,8 @@ export class OrbitSnapEngine {
   private enableStartInputGuard: boolean;
   private startInputGuardSeconds: number;
   private requireExplicitPlayStart: boolean;
+  /** True only for runs that began before onboarding was completed (stops repeated prompts on later runs) */
+  private runHadOnboardingPending = false;
   private baseRng: () => number;
   private rng: () => number;
   private pickupRng: () => number;
@@ -258,6 +300,7 @@ export class OrbitSnapEngine {
     this.startInputGuardSeconds = options.startInputGuardSeconds ?? START_INPUT_GUARD_SECONDS;
     this.requireExplicitPlayStart = options.requireExplicitPlayStart ?? this.persist;
     this.stats = this.persist ? loadStats() : makeDefaultStats(this.todayFn());
+    this.mode = this.stats.selectedMode;
 
     this.initStars();
     this.resetWorld('title');
@@ -294,7 +337,23 @@ export class OrbitSnapEngine {
     const reasons: AssistReason[] = [];
     if (this.freeRecoveryUsedThisRun) reasons.push('recovery');
     if (this.chronoCollectedCount > 0) reasons.push('chrono');
+    if (this.revivesUsedThisRun > 0) reasons.push('revive');
     return reasons;
+  }
+
+  public canReviveCurrentRun(): boolean {
+    return (
+      this.phase === 'gameover' &&
+      this.mode === 'endless' &&
+      this.stats.onboardingCompleted &&
+      this.score > 0 &&
+      this.revivesUsedThisRun < MAX_REVIVES_PER_RUN
+    );
+  }
+
+  public getNextReviveShardCost(): number | null {
+    if (!this.canReviveCurrentRun()) return null;
+    return REVIVE_SHARD_COSTS[this.revivesUsedThisRun] ?? null;
   }
 
   public getPbRemaining(): number | null {
@@ -324,10 +383,14 @@ export class OrbitSnapEngine {
       mode: this.mode,
       dailyDate: this.stats.dailyDate,
       runSeed: this.runSeed,
-      skin: this.stats.selectedSkin,
-      trail: this.stats.selectedTrail,
+      skin: getEffectiveOrbId(this.stats),
+      trail: getEffectiveTrailId(this.stats),
+      trailColor: this.stats.selectedTrailColor,
+      profileFrame: this.stats.selectedProfileFrame,
       aura: this.stats.selectedAura,
       audioTheme: this.stats.selectedAudioTheme,
+      activeOrbTrial: this.stats.activeOrbTrial ? { ...this.stats.activeOrbTrial } : null,
+      activeTrailTrial: this.stats.activeTrailTrial ? { ...this.stats.activeTrailTrial } : null,
       guestNickname: this.stats.guestNickname,
       xp: this.stats.xp,
       level: lvl.level,
@@ -360,8 +423,20 @@ export class OrbitSnapEngine {
       pbRemaining: this.getPbRemaining(),
       isNewBest: this.isNewBest,
       runRank: this.runRank,
+      revivedRunRank: this.revivedRunRank,
       topEndless: this.stats.topEndless.map((e) => ({ ...e })),
+      topRevivedEndless: this.stats.topRevivedEndless.map((e) => ({ ...e })),
       todayDailyTop,
+      revivesUsed: this.revivesUsedThisRun,
+      maxRevives: MAX_REVIVES_PER_RUN,
+      canRevive: this.canReviveCurrentRun(),
+      nextReviveShardCost: this.getNextReviveShardCost(),
+      reviveCountdown: this.reviveCountdown,
+      reviveShieldActive: false,
+      classicRunScore: this.classicRunScore,
+      canDoubleRunShards:
+        this.phase === 'gameover' && this.runShards > 0 && !this.runShardsDoubled,
+      runShardsDoubled: this.runShardsDoubled,
       streak: this.streak,
       maxRunStreak: this.maxRunStreak,
       feverActive: this.feverActive,
@@ -378,7 +453,10 @@ export class OrbitSnapEngine {
       successfulJumps: this.successfulJumps,
       tutorialActive:
         this.phase === 'playing' && !this.stats.onboardingCompleted && this.successfulJumps === 0,
-      aimAssistActive: this.phase === 'playing' && this.successfulJumps < AIM_ASSIST_JUMP_COUNT,
+      aimAssistActive:
+        this.phase === 'playing' &&
+        this.runHadOnboardingPending &&
+        this.successfulJumps < AIM_ASSIST_JUMP_COUNT,
       freeRecoveryAvailable: this.freeRecoveryAvailable,
       freeRecoveryUsedThisRun: this.freeRecoveryUsedThisRun,
       shotHistory: [...this.shotHistory],
@@ -426,14 +504,171 @@ export class OrbitSnapEngine {
   public exitChallenge(): void {
     this.activeChallenge = null;
     this.mode = 'endless';
+    this.stats.selectedMode = 'endless';
+    if (this.persist) saveStats(this.stats);
     this.paused = false;
     this.resetWorld('title');
   }
 
   public buyOrEquipTrail(id: TrailStyleId): { ok: boolean; bought: boolean; reason?: string } {
-    const def = getTrailDef(id);
-    if (this.stats.ownedTrails.includes(id)) {
+    const def = getAnyTrailDef(id);
+    if (isTrailPermanentlyUnlocked(id, this.stats)) {
+      if (!this.stats.ownedTrails.includes(id)) this.stats.ownedTrails.push(id);
       this.stats.selectedTrail = id;
+      this.stats.activeTrailTrial = null;
+      if (this.persist) saveStats(this.stats);
+      this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      return { ok: true, bought: false };
+    }
+    if (def.unlockKind === 'ads') {
+      const done = this.stats.adUnlockProgress[id] ?? 0;
+      return {
+        ok: false,
+        bought: false,
+        reason: `Unlock via ${def.adCost} simulated ads (${done}/${def.adCost})`,
+      };
+    }
+    if (def.unlockKind === 'milestone') {
+      return {
+        ok: false,
+        bought: false,
+        reason: `Reach Round ${def.roundMilestone ?? 10} to unlock`,
+      };
+    }
+    if (this.stats.shards < def.cost) {
+      return { ok: false, bought: false, reason: `Need ${def.cost - this.stats.shards} more ◆` };
+    }
+    this.stats.shards -= def.cost;
+    this.stats.ownedTrails.push(id);
+    this.stats.selectedTrail = id;
+    this.stats.activeTrailTrial = null;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, bought: true };
+  }
+
+  public buyOrEquipOrb(id: OrbSkinId): { ok: boolean; bought: boolean; reason?: string } {
+    const def = getAnyOrbDef(id);
+    if (isOrbPermanentlyUnlocked(id, this.stats)) {
+      if (!this.stats.ownedOrbs.includes(id)) this.stats.ownedOrbs.push(id);
+      this.stats.selectedSkin = id;
+      this.stats.activeOrbTrial = null;
+      if (this.phase === 'title') {
+        this.feverShield = this.getActivePerks().startWithShield;
+      }
+      if (this.persist) saveStats(this.stats);
+      this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      return { ok: true, bought: false };
+    }
+    if (def.unlockKind === 'shards' && typeof def.shardCost === 'number') {
+      if (this.stats.shards < def.shardCost) {
+        return {
+          ok: false,
+          bought: false,
+          reason: `Need ${def.shardCost - this.stats.shards} more ◆`,
+        };
+      }
+      this.stats.shards -= def.shardCost;
+      this.stats.ownedOrbs.push(id);
+      this.stats.selectedSkin = id;
+      this.stats.activeOrbTrial = null;
+      if (this.phase === 'title') {
+        this.feverShield = this.getActivePerks().startWithShield;
+      }
+      if (this.persist) saveStats(this.stats);
+      this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      return { ok: true, bought: true };
+    }
+    return { ok: false, bought: false, reason: def.unlockHint };
+  }
+
+  /** Rent any locked orb for 10 shards (3 runs, persisted across reload) */
+  public rentOrbForShards(id: OrbSkinId): { ok: boolean; reason?: string } {
+    if (isOrbPermanentlyUnlocked(id, this.stats)) {
+      this.selectSkin(id);
+      return { ok: true };
+    }
+    if (this.stats.shards < ORB_RENTAL_COST) {
+      return { ok: false, reason: `Need ${ORB_RENTAL_COST - this.stats.shards} more ◆ to rent` };
+    }
+    this.stats.shards -= ORB_RENTAL_COST;
+    this.stats.activeOrbTrial = {
+      itemId: id,
+      runsRemaining: ORB_RENTAL_RUNS,
+      source: 'shard_rental',
+    };
+    if (this.phase === 'title') {
+      this.feverShield = this.getActivePerks().startWithShield;
+    }
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true };
+  }
+
+  /** Grants 1 simulated ad credit toward an ad-unlock orb + activates a 3-run trial if still locked */
+  public creditSimulatedAdForOrb(
+    id: OrbSkinId
+  ): { ok: boolean; permanentlyUnlocked: boolean; progress: number; required: number } {
+    const def = getAnyOrbDef(id);
+    if (def.unlockKind !== 'ads' || !def.adCost) {
+      return { ok: false, permanentlyUnlocked: false, progress: 0, required: 0 };
+    }
+    const next = Math.min(def.adCost, (this.stats.adUnlockProgress[id] ?? 0) + 1);
+    this.stats.adUnlockProgress[id] = next;
+    const unlocked = next >= def.adCost;
+    if (unlocked) {
+      if (!this.stats.ownedOrbs.includes(id)) this.stats.ownedOrbs.push(id);
+      this.stats.selectedSkin = id;
+      if (this.stats.activeOrbTrial?.itemId === id) {
+        this.stats.activeOrbTrial = null;
+      }
+    } else {
+      this.stats.activeOrbTrial = {
+        itemId: id,
+        runsRemaining: AD_TRIAL_RUNS,
+        source: 'ad_trial',
+      };
+    }
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, permanentlyUnlocked: unlocked, progress: next, required: def.adCost };
+  }
+
+  /** Grants 1 simulated ad credit toward an ad-unlock trail + activates a 3-run trial if still locked */
+  public creditSimulatedAdForTrail(
+    id: TrailStyleId
+  ): { ok: boolean; permanentlyUnlocked: boolean; progress: number; required: number } {
+    const def = getAnyTrailDef(id);
+    if (def.unlockKind !== 'ads' || !def.adCost) {
+      return { ok: false, permanentlyUnlocked: false, progress: 0, required: 0 };
+    }
+    const next = Math.min(def.adCost, (this.stats.adUnlockProgress[id] ?? 0) + 1);
+    this.stats.adUnlockProgress[id] = next;
+    const unlocked = next >= def.adCost;
+    if (unlocked) {
+      if (!this.stats.ownedTrails.includes(id)) this.stats.ownedTrails.push(id);
+      this.stats.selectedTrail = id;
+      if (this.stats.activeTrailTrial?.itemId === id) {
+        this.stats.activeTrailTrial = null;
+      }
+    } else {
+      this.stats.activeTrailTrial = {
+        itemId: id,
+        runsRemaining: AD_TRIAL_RUNS,
+        source: 'ad_trial',
+      };
+    }
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, permanentlyUnlocked: unlocked, progress: next, required: def.adCost };
+  }
+
+  public buyOrEquipTrailColor(
+    id: TrailColorId
+  ): { ok: boolean; bought: boolean; reason?: string } {
+    const def = getTrailColorDef(id);
+    if (this.stats.ownedTrailColors.includes(id)) {
+      this.stats.selectedTrailColor = id;
       if (this.persist) saveStats(this.stats);
       this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
       return { ok: true, bought: false };
@@ -442,11 +677,234 @@ export class OrbitSnapEngine {
       return { ok: false, bought: false, reason: `Need ${def.cost - this.stats.shards} more ◆` };
     }
     this.stats.shards -= def.cost;
-    this.stats.ownedTrails.push(id);
-    this.stats.selectedTrail = id;
+    this.stats.ownedTrailColors.push(id);
+    this.stats.selectedTrailColor = id;
     if (this.persist) saveStats(this.stats);
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
     return { ok: true, bought: true };
+  }
+
+  public buyOrEquipProfileFrame(
+    id: ProfileFrameId
+  ): { ok: boolean; bought: boolean; reason?: string } {
+    const def = getProfileFrameDef(id);
+    if (this.stats.ownedProfileFrames.includes(id)) {
+      this.stats.selectedProfileFrame = id;
+      if (this.persist) saveStats(this.stats);
+      this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      return { ok: true, bought: false };
+    }
+    if (this.stats.shards < def.cost) {
+      return { ok: false, bought: false, reason: `Need ${def.cost - this.stats.shards} more ◆` };
+    }
+    this.stats.shards -= def.cost;
+    this.stats.ownedProfileFrames.push(id);
+    this.stats.selectedProfileFrame = id;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, bought: true };
+  }
+
+  /** Purchase Legendary Set Bundle (250 shards): Eclipse + Cosmic Dust + Royal Gold + Solar Halo Frame */
+  public buyLegendarySet(): { ok: boolean; bought: boolean; reason?: string } {
+    if (this.stats.legendarySetOwned) {
+      this.stats.selectedSkin = LEGENDARY_SET.orbId;
+      this.stats.selectedTrail = LEGENDARY_SET.trailId;
+      this.stats.selectedTrailColor = LEGENDARY_SET.trailColorId;
+      this.stats.selectedProfileFrame = LEGENDARY_SET.frameId;
+      this.stats.activeOrbTrial = null;
+      this.stats.activeTrailTrial = null;
+      if (this.persist) saveStats(this.stats);
+      this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      return { ok: true, bought: false };
+    }
+    if (this.stats.shards < LEGENDARY_SET.cost) {
+      return {
+        ok: false,
+        bought: false,
+        reason: `Need ${LEGENDARY_SET.cost - this.stats.shards} more ◆`,
+      };
+    }
+    this.stats.shards -= LEGENDARY_SET.cost;
+    this.stats.legendarySetOwned = true;
+    if (!this.stats.ownedOrbs.includes(LEGENDARY_SET.orbId)) {
+      this.stats.ownedOrbs.push(LEGENDARY_SET.orbId);
+    }
+    if (!this.stats.ownedTrails.includes(LEGENDARY_SET.trailId)) {
+      this.stats.ownedTrails.push(LEGENDARY_SET.trailId);
+    }
+    if (!this.stats.ownedTrailColors.includes(LEGENDARY_SET.trailColorId)) {
+      this.stats.ownedTrailColors.push(LEGENDARY_SET.trailColorId);
+    }
+    if (!this.stats.ownedProfileFrames.includes(LEGENDARY_SET.frameId)) {
+      this.stats.ownedProfileFrames.push(LEGENDARY_SET.frameId);
+    }
+    this.stats.selectedSkin = LEGENDARY_SET.orbId;
+    this.stats.selectedTrail = LEGENDARY_SET.trailId;
+    this.stats.selectedTrailColor = LEGENDARY_SET.trailColorId;
+    this.stats.selectedProfileFrame = LEGENDARY_SET.frameId;
+    this.stats.activeOrbTrial = null;
+    this.stats.activeTrailTrial = null;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, bought: true };
+  }
+
+  /** Optional daily simulated rewarded ad shard bonus (strictly once per calendar day) */
+  public canClaimDailyAdBonus(): boolean {
+    return this.stats.dailyBonusDate !== this.todayFn();
+  }
+
+  public claimDailyAdBonus(): { ok: boolean; amount: number; reason?: string } {
+    const today = this.todayFn();
+    if (this.stats.dailyBonusDate === today) {
+      return { ok: false, amount: 0, reason: 'Daily bonus already claimed today' };
+    }
+    this.stats.dailyBonusDate = today;
+    this.stats.shards += DAILY_AD_BONUS_SHARDS;
+    this.stats.lifetimeShardsCollected += DAILY_AD_BONUS_SHARDS;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, amount: DAILY_AD_BONUS_SHARDS };
+  }
+
+  /** Optional post-run shard doubling via 1 simulated rewarded ad (strictly once per run) */
+  public doubleCurrentRunShards(): { ok: boolean; bonusAdded: number; reason?: string } {
+    if (this.phase !== 'gameover' || this.runShards <= 0) {
+      return { ok: false, bonusAdded: 0, reason: 'No run shards to double' };
+    }
+    if (this.runShardsDoubled) {
+      return { ok: false, bonusAdded: 0, reason: 'Run shards already doubled' };
+    }
+    const bonus = this.runShards;
+    this.runShardsDoubled = true;
+    this.runShards += bonus;
+    this.stats.shards += bonus;
+    this.stats.lifetimeShardsCollected += bonus;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return { ok: true, bonusAdded: bonus };
+  }
+
+  /** Decrements active temporary orb/trail trial or rental runs strictly once per completed run */
+  private consumeActiveTrialsOnce(): void {
+    if (this.stats.activeOrbTrial) {
+      const rem = this.stats.activeOrbTrial.runsRemaining - 1;
+      this.stats.activeOrbTrial =
+        rem > 0 ? { ...this.stats.activeOrbTrial, runsRemaining: rem } : null;
+    }
+    if (this.stats.activeTrailTrial) {
+      const rem = this.stats.activeTrailTrial.runsRemaining - 1;
+      this.stats.activeTrailTrial =
+        rem > 0 ? { ...this.stats.activeTrailTrial, runsRemaining: rem } : null;
+    }
+  }
+
+  /**
+   * Phase 2 Endless Revive: Endless only after tutorial, max 2 per run (15 then 30 shards OR 1 sim ad).
+   * Restores orb to last safe orbit, retains score, and starts 3s frozen countdown.
+   * No automatic first-jump protection and never replenishes Prism shield; next miss counts immediately.
+   * Never alters Classic best/ghost/Top 3 or increments totalRuns/trials.
+   */
+  public reviveRun(payment: 'shards' | 'ad'): { ok: boolean; revivesUsed: number; reason?: string } {
+    if (!this.canReviveCurrentRun()) {
+      return {
+        ok: false,
+        revivesUsed: this.revivesUsedThisRun,
+        reason:
+          this.mode !== 'endless'
+            ? 'Revive is available in Endless mode only'
+            : !this.stats.onboardingCompleted
+              ? 'Complete tutorial first to unlock Revive'
+              : this.revivesUsedThisRun >= MAX_REVIVES_PER_RUN
+                ? 'Maximum 2 revives used this run'
+                : 'Revive unavailable',
+      };
+    }
+    const cost = REVIVE_SHARD_COSTS[this.revivesUsedThisRun];
+    if (payment === 'shards') {
+      if (this.stats.shards < cost) {
+        return {
+          ok: false,
+          revivesUsed: this.revivesUsedThisRun,
+          reason: `Need ${cost - this.stats.shards} more ◆`,
+        };
+      }
+      this.stats.shards -= cost;
+    }
+
+    this.revivesUsedThisRun += 1;
+    this.phase = 'playing';
+    this.paused = false;
+    this.failReason = null;
+    this.wasAlmostMiss = false;
+    this.gameOverTimer = 0;
+    this.hitStopTimer = 0;
+    this.bulletTimeTimer = 0;
+    this.timeScale = 1;
+    this.grazeEdgeFlash = 0;
+    this.feverActive = false;
+    this.feverShield = false; // Explicitly never replenish Prism starting shield on revive
+    this.reviveCountdown = REVIVE_COUNTDOWN_SECONDS;
+    this.reviveJumpShield = false; // No automatic first-jump protection after ad or shard revival
+
+    // Restore orb cleanly onto the last safe orbit, resetting decay and clearing immediate fatal blockers
+    const ring = this.getCurrentRing();
+    const next = this.getNextRing();
+    ring.decayRemaining = ring.decayTotal;
+    this.decayWarnTick = -1;
+    let safeAngle = -Math.PI * 0.6;
+    if (next) {
+      const perfectAngle = computePerfectLaunchAngle(
+        ring.x,
+        ring.y,
+        ring.radius,
+        ring.direction,
+        next.x,
+        next.y
+      );
+      if (perfectAngle !== null) {
+        safeAngle = perfectAngle - ring.direction * 1.25;
+      }
+    }
+    const pos = getOrbitPosition(ring.x, ring.y, ring.radius, safeAngle);
+    this.orb.mode = 'orbit';
+    this.orb.alive = true;
+    this.orb.x = pos.x;
+    this.orb.y = pos.y;
+    this.orb.vx = 0;
+    this.orb.vy = 0;
+    this.orb.angle = safeAngle;
+    this.orb.ringId = ring.id;
+    this.orb.snapFromRadius = ring.radius;
+    this.orb.snapTimer = SNAP_EASE_DURATION;
+    this.orb.snapDuration = SNAP_EASE_DURATION;
+    this.orb.enteredRingId = null;
+    this.orb.minDistToEnteredRing = Number.POSITIVE_INFINITY;
+    this.orb.minFlightDistToNext = Number.POSITIVE_INFINITY;
+    this.orb.trail = [];
+    this.cameraY = ring.y;
+    this.targetCameraY = ring.y;
+
+    this.flashAlpha = 0.25;
+    this.flashColor = '#38f2ff';
+    this.floatingTexts.push({
+      x: ring.x,
+      y: ring.y - ring.radius - 32,
+      vy: -30,
+      text: `REVIVE ${this.revivesUsedThisRun}/${MAX_REVIVES_PER_RUN}`,
+      subtext: 'SAFE ORBIT • SCORE KEPT',
+      color: '#38f2ff',
+      scale: 1.12,
+      age: 0,
+      maxAge: 1.4,
+    });
+
+    if (this.persist) saveStats(this.stats);
+    const snap = this.getSnapshot();
+    this.emit({ type: 'reviveStart', score: this.score, snapshot: snap });
+    this.emit({ type: 'stateChange', snapshot: snap });
+    return { ok: true, revivesUsed: this.revivesUsedThisRun };
   }
 
   public buyOrEquipAudioTheme(
@@ -474,6 +932,8 @@ export class OrbitSnapEngine {
     if (this.mode === mode && (mode !== 'challenge' || this.activeChallenge)) return;
     if (mode !== 'challenge') {
       this.activeChallenge = null;
+      this.stats.selectedMode = mode;
+      if (this.persist) saveStats(this.stats);
     }
     this.mode = mode;
     this.paused = false;
@@ -483,6 +943,7 @@ export class OrbitSnapEngine {
   public startRunInMode(mode: 'endless' | 'daily'): void {
     this.activeChallenge = null;
     this.mode = mode;
+    this.stats.selectedMode = mode;
     this.paused = false;
     this.stats.totalRuns += 1;
     if (this.persist) saveStats(this.stats);
@@ -502,9 +963,9 @@ export class OrbitSnapEngine {
   }
 
   public selectSkin(skin: OrbSkinId): boolean {
-    const def = getSkinDef(skin);
-    if (!def.isUnlocked(this.stats)) return false;
+    if (!isOrbPermanentlyUnlocked(skin, this.stats)) return false;
     this.stats.selectedSkin = skin;
+    this.stats.activeOrbTrial = null;
     if (this.phase === 'title') {
       this.feverShield = this.getActivePerks().startWithShield;
     }
@@ -533,7 +994,7 @@ export class OrbitSnapEngine {
   public getActivePerks(): SkinPerks {
     // Keep Daily Challenge & Friend Challenges 100% skin-neutral for fair competition
     if (this.mode === 'daily' || this.mode === 'challenge') return BASE_NEUTRAL_PERKS;
-    return getSkinDef(this.stats.selectedSkin).perks;
+    return getAnyOrbDef(getEffectiveOrbId(this.stats)).perks;
   }
 
   public setMuted(muted: boolean): void {
@@ -610,6 +1071,7 @@ export class OrbitSnapEngine {
 
     this.phase = nextPhase;
     this.paused = false;
+    this.runHadOnboardingPending = !this.stats.onboardingCompleted;
     this.rings = [];
     this.shards = [];
     this.chronoCrystals = [];
@@ -637,12 +1099,31 @@ export class OrbitSnapEngine {
     this.isNewBest = false;
     this.runStartBestScore = this.getActiveBestScore();
     this.runRank = null;
+    this.revivedRunRank = null;
+    this.revivesUsedThisRun = 0;
+    this.reviveCountdown = 0;
+    this.reviveJumpShield = false;
+    this.classicRunScore = null;
+    this.classicRecordedThisRun = false;
+    this.trialConsumedThisRun = false;
+    this.runShardsDoubled = false;
+    this.runSeq += 1;
+    this.currentRunToken = `${this.runSeed}-${this.runSeq}`;
+    this.appliedProgJumps = 0;
+    this.appliedProgPerfects = 0;
+    this.appliedProgGrazes = 0;
+    this.appliedProgShards = 0;
+    this.appliedProgScore = 0;
+    this.appliedProgRound = 1;
     this.pbCueFiveFired = false;
     this.pbCueOneFired = false;
     this.pbCueNewBestFired = false;
 
     this.chronoJumpsRemaining = 0;
     this.chronoCollectedCount = 0;
+    this.guaranteedChronoRingIndex =
+      this.mode === 'endless' ? 8 + Math.floor(this.pickupRng() * 5) : -1;
+    this.guaranteedChronoSpawned = false;
     this.chronoPendingLand = false;
     this.chronoTrackingActive = false;
     this.chronoJumpsSincePickup = 0;
@@ -685,7 +1166,8 @@ export class OrbitSnapEngine {
       nextPhase === 'playing' && this.enableStartInputGuard ? this.startInputGuardSeconds : 0;
     this.resumeGuardTimer = 0;
 
-    const startDiff = getDifficultyForIndex(0, 0);
+    const startDiff =
+      this.mode === 'endless' ? getEndlessJumpDifficulty(0) : getDifficultyForIndex(0, 0);
     const startRing: Ring = {
       id: this.nextRingId++,
       index: 0,
@@ -767,9 +1249,36 @@ export class OrbitSnapEngine {
     hasLaserGate: boolean,
     hasShard: boolean
   ): void {
-    // Strictly Endless Round 2+ only; never in Daily or Friend Challenge
+    // Strictly Endless only; never in Daily or Friend Challenge
     if (this.mode !== 'endless') return;
-    if (getTierForScore(this.score) < 1) return;
+
+    // 1. Guarantee first visible reachable Chrono Crystal opportunity on jumps 8–12 (no auto-award)
+    if (!this.guaranteedChronoSpawned) {
+      if (nextRing.index < this.guaranteedChronoRingIndex) return;
+      if (nextRing.index === this.guaranteedChronoRingIndex) {
+        const frac = hasShard ? 0.58 : 0.48;
+        const crystal = createChronoCrystalBetween(
+          prevRing,
+          nextRing,
+          nextRing.id * 100 + 7,
+          this.pickupRng,
+          frac
+        );
+        if (crystal) {
+          this.chronoCrystals.push(crystal);
+          this.lastChronoSpawnRingIndex = nextRing.index;
+          this.guaranteedChronoSpawned = true;
+          this.emit({
+            type: 'chronoSpawn',
+            ringIndex: nextRing.index,
+            tier: this.tier,
+          });
+        }
+        return;
+      }
+    }
+
+    // 2. Random thereafter with cooldown (10% per eligible transition, 5-jump cooldown)
     if (hasLaserGate) return;
     if (this.chronoJumpsRemaining > 0) return;
     if (this.chronoCrystals.some((c) => !c.collected)) return;
@@ -780,13 +1289,10 @@ export class OrbitSnapEngine {
         prevRing,
         nextRing,
         nextRing.id * 100 + 7,
-        this.pickupRng
+        this.pickupRng,
+        hasShard ? 0.58 : undefined
       );
       if (crystal) {
-        // Avoid overlapping a shard on the exact same spot
-        if (hasShard) {
-          crystal.y -= 18;
-        }
         this.chronoCrystals.push(crystal);
         this.lastChronoSpawnRingIndex = nextRing.index;
         this.emit({
@@ -800,7 +1306,13 @@ export class OrbitSnapEngine {
 
   private spawnNextRing(): void {
     const prev = this.rings[this.rings.length - 1];
-    const generated = generateNextRing(prev, this.nextRingId++, this.rng, this.score);
+    const generated = generateNextRing(
+      prev,
+      this.nextRingId++,
+      this.rng,
+      this.score,
+      this.mode === 'endless'
+    );
     this.rings.push(generated.ring);
     if (generated.shard) this.shards.push(generated.shard);
     if (generated.laserGate) this.laserGates.push(generated.laserGate);
@@ -822,7 +1334,10 @@ export class OrbitSnapEngine {
   }
 
   public getAimAssistInfo(): AimAssistInfo {
-    const active = this.phase === 'playing' && this.successfulJumps < AIM_ASSIST_JUMP_COUNT;
+    const active =
+      this.phase === 'playing' &&
+      this.runHadOnboardingPending &&
+      this.successfulJumps < AIM_ASSIST_JUMP_COUNT;
     if (this.orb.mode !== 'orbit' || !this.orb.alive) {
       return {
         active,
@@ -896,7 +1411,7 @@ export class OrbitSnapEngine {
 
   public handleTap(): void {
     if (this.paused) {
-      this.resume();
+      // Explicit resume only (never silently resume on stray taps or tab-refocus clicks)
       return;
     }
 
@@ -921,8 +1436,8 @@ export class OrbitSnapEngine {
       return;
     }
 
-    // Prevent accidental double-tap launch right after start/retry or resume
-    if (this.startGuardTimer > 0 || this.resumeGuardTimer > 0) {
+    // Prevent accidental double-tap launch right after start/retry, resume, or during revive 3s countdown
+    if (this.startGuardTimer > 0 || this.resumeGuardTimer > 0 || this.reviveCountdown > 0) {
       return;
     }
 
@@ -1018,6 +1533,20 @@ export class OrbitSnapEngine {
     this.updateShockwaves(simDt);
     this.updateWarpBeams(simDt);
     this.updateFloatingTexts(simDt);
+
+    // 3-second post-revive countdown freezes orb, rings, decay & hazards cleanly
+    if (this.phase === 'playing' && this.reviveCountdown > 0) {
+      const prevCeil = Math.ceil(this.reviveCountdown);
+      this.reviveCountdown = Math.max(0, this.reviveCountdown - dt);
+      const nextCeil = Math.ceil(this.reviveCountdown);
+      if (this.reviveCountdown === 0) {
+        this.resumeGuardTimer = Math.max(this.resumeGuardTimer, RESUME_INPUT_GUARD_SECONDS);
+        this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      } else if (nextCeil !== prevCeil) {
+        this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+      }
+      return;
+    }
 
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
@@ -1665,6 +2194,32 @@ export class OrbitSnapEngine {
     this.currentRingIndex = finalIndex;
     this.targetCameraY = ring.y;
 
+    // Re-center any upcoming uncollected Chrono Crystal onto the exact live reachable tangent chord from captured ring
+    if (this.mode === 'endless') {
+      const upcomingRing = this.rings[finalIndex + 1];
+      if (upcomingRing) {
+        const upcomingCrystal = this.chronoCrystals.find(
+          (c) => !c.collected && c.ringIndex === upcomingRing.index
+        );
+        if (upcomingCrystal) {
+          const nearbyShard = this.shards.some(
+            (s) => !s.collected && Math.abs(s.y - upcomingCrystal.y) < 42
+          );
+          const aligned = createChronoCrystalBetween(
+            ring,
+            upcomingRing,
+            upcomingCrystal.id,
+            this.pickupRng,
+            nearbyShard ? 0.58 : 0.48
+          );
+          if (aligned) {
+            upcomingCrystal.x = aligned.x;
+            upcomingCrystal.y = aligned.y;
+          }
+        }
+      }
+    }
+
     // Record ascent timeline keyframe & compute live pace delta vs Best Ghost
     this.runGhostTimeline.push({
       ringIndex: ring.index,
@@ -1846,32 +2401,36 @@ export class OrbitSnapEngine {
     this.tier = getTierForScore(this.score);
     this.palette = getPaletteForScore(this.score);
 
-    // Every 10 points: immediately upgrade upcoming orbits, award +1 bonus shard, & inject new Round mechanic!
+    // Every 10 points: award +1 bonus shard & round celebration; only Daily/Challenge apply score-based ring upgrades
     if (this.tier > prevTier) {
       this.runShards += 1;
       this.stats.shards += 1;
       this.stats.lifetimeShardsCollected += 1;
       if (this.persist) saveStats(this.stats);
-      for (let i = this.currentRingIndex + 1; i < this.rings.length; i++) {
-        const forceSpecial = this.tier === 2 && i === this.currentRingIndex + 1;
-        upgradeRingForScore(this.rings[i], this.score, this.rng, forceSpecial);
+      if (this.mode !== 'endless') {
+        for (let i = this.currentRingIndex + 1; i < this.rings.length; i++) {
+          const forceSpecial = this.tier === 2 && i === this.currentRingIndex + 1;
+          upgradeRingForScore(this.rings[i], this.score, this.rng, forceSpecial);
+        }
+
+        const currUpgrade = this.getCurrentRing();
+        const nextUpgrade = this.getNextRing();
+        if (currUpgrade && nextUpgrade) {
+          if (this.tier === 3) {
+            // Immediately place a Pulsing Laser Gate in 'open' phase so players are never trapped by decay
+            this.laserGates.push(
+              createLaserGateBetween(currUpgrade, nextUpgrade, nextUpgrade.id * 1000 + 35, this.tier, this.rng, true)
+            );
+          } else if (this.tier === 4) {
+            // Immediately place a Gravity Well in Round 5 so the player feels curved shots right away!
+            this.gravityWells.push(
+              createGravityWellBetween(currUpgrade, nextUpgrade, nextUpgrade.id * 1000 + 55, this.tier, this.rng)
+            );
+          }
+        }
       }
 
       const curr = this.getCurrentRing();
-      const next = this.getNextRing();
-      if (curr && next) {
-        if (this.tier === 3) {
-          // Immediately place a Pulsing Laser Gate in 'open' phase so players are never trapped by decay
-          this.laserGates.push(
-            createLaserGateBetween(curr, next, next.id * 1000 + 35, this.tier, this.rng, true)
-          );
-        } else if (this.tier === 4) {
-          // Immediately place a Gravity Well in Round 5 so the player feels curved shots right away!
-          this.gravityWells.push(
-            createGravityWellBetween(curr, next, next.id * 1000 + 55, this.tier, this.rng)
-          );
-        }
-      }
 
       const tierLabel = getTierLabel(this.tier);
       this.flashAlpha = Math.max(this.flashAlpha, 0.2);
@@ -1907,8 +2466,13 @@ export class OrbitSnapEngine {
       });
     }
 
-    // Challenge mode is strictly isolated from Endless/Daily competitive rankings & ghost records
-    if (this.mode === 'challenge') {
+    // Track highest unrevived Round reached (for Round 10 Dark Matter trail unlock)
+    if (this.revivesUsedThisRun === 0 && this.tier + 1 > this.stats.highestRoundReached) {
+      this.stats.highestRoundReached = this.tier + 1;
+    }
+
+    // Challenge mode & revived runs are strictly isolated from Classic Endless/Daily rankings & ghost records
+    if (this.mode === 'challenge' || this.revivesUsedThisRun > 0) {
       return;
     }
 
@@ -2100,7 +2664,7 @@ export class OrbitSnapEngine {
   private crash(reason: FailReason): void {
     if (!this.orb.alive || this.phase === 'gameover') return;
 
-    // One free recovery during the player's very first Endless game
+    // One free recovery during the player's very first Endless game (preserved)
     if (this.freeRecoveryAvailable && !this.freeRecoveryUsedThisRun) {
       this.triggerFreeRecovery(reason);
       return;
@@ -2185,44 +2749,106 @@ export class OrbitSnapEngine {
       });
     }
 
-    // Record into persistent local Top 3 (Endless or per-date Daily; strictly isolated from Challenge!)
+    // Decrement active orb/trail trials or rentals STRICTLY ONCE per run (never again after revives!)
+    if (!this.trialConsumedThisRun) {
+      this.consumeActiveTrialsOnce();
+      this.trialConsumedThisRun = true;
+    }
+
+    // Record into persistent local Top 3:
+    // - First failure (revivesUsedThisRun === 0): lock & save Classic score ONCE (never overwritten by revives)
+    // - Post-revive failure (revivesUsedThisRun > 0): save ONLY into separate Revived Endless Top 3 (deduplicated by runToken)
     const today = this.todayFn();
+    const effectiveOrb = getEffectiveOrbId(this.stats);
+    const snapNickname = sanitizeGuestNickname(this.stats.guestNickname);
+
     if (this.mode !== 'challenge' && this.score > 0) {
-      const entry: LeaderboardEntry = {
-        score: this.score,
-        date: this.mode === 'daily' ? this.stats.dailyDate : today,
-        orb: this.stats.selectedSkin,
-        round: this.tier + 1,
-        bestStreak: this.maxRunStreak,
-      };
-      if (this.mode === 'daily') {
-        const curList = this.stats.dailyTopByDate[this.stats.dailyDate] ?? [];
-        const res = insertLeaderboardEntry(curList, entry);
-        this.stats.dailyTopByDate[this.stats.dailyDate] = res.entries;
-        this.stats.dailyTopByDate = pruneDailyTopMap(this.stats.dailyTopByDate);
-        this.runRank = res.rank;
-      } else {
-        const res = insertLeaderboardEntry(this.stats.topEndless, entry);
-        this.stats.topEndless = res.entries;
-        this.runRank = res.rank;
+      if (this.revivesUsedThisRun === 0) {
+        if (!this.classicRecordedThisRun) {
+          this.classicRecordedThisRun = true;
+          this.classicRunScore = this.score;
+          const entry: LeaderboardEntry = {
+            score: this.score,
+            date: this.mode === 'daily' ? this.stats.dailyDate : today,
+            orb: effectiveOrb,
+            round: this.tier + 1,
+            bestStreak: this.maxRunStreak,
+            nickname: snapNickname ? snapNickname : null,
+          };
+          if (this.mode === 'daily') {
+            if (this.score > this.stats.dailyBestScore) {
+              this.stats.dailyBestScore = this.score;
+              if (this.runGhostTimeline.length >= 2 && this.getAssistReasons().length === 0) {
+                this.stats.dailyBestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
+              }
+            }
+            const curList = this.stats.dailyTopByDate[this.stats.dailyDate] ?? [];
+            const res = insertLeaderboardEntry(curList, entry);
+            this.stats.dailyTopByDate[this.stats.dailyDate] = res.entries;
+            this.stats.dailyTopByDate = pruneDailyTopMap(this.stats.dailyTopByDate);
+            this.runRank = res.rank;
+          } else {
+            if (this.score > this.stats.bestScore) {
+              this.stats.bestScore = this.score;
+              if (this.runGhostTimeline.length >= 2 && this.getAssistReasons().length === 0) {
+                this.stats.bestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
+              }
+            }
+            const res = insertLeaderboardEntry(this.stats.topEndless, entry);
+            this.stats.topEndless = res.entries;
+            this.runRank = res.rank;
+          }
+        }
+      } else if (this.mode === 'endless') {
+        const revivedEntry: LeaderboardEntry = {
+          score: this.score,
+          date: today,
+          orb: effectiveOrb,
+          round: this.tier + 1,
+          bestStreak: this.maxRunStreak,
+          nickname: snapNickname ? snapNickname : null,
+          revivesUsed: this.revivesUsedThisRun,
+          classicScore: this.classicRunScore ?? 0,
+          runToken: this.currentRunToken,
+        };
+        const res = insertLeaderboardEntry(this.stats.topRevivedEndless, revivedEntry);
+        this.stats.topRevivedEndless = res.entries;
+        this.revivedRunRank = res.rank;
       }
     }
 
-    // Apply persistent XP, Daily Missions (XP-first), Permanent Achievements & Level Cosmetic unlocks
+    // Apply delta-only persistent XP, Daily Missions & Achievements (ZERO duplicate XP or mission credit across revives!)
+    const isRevivedCrash = this.revivesUsedThisRun > 0;
+    const deltaJumps = Math.max(0, this.successfulJumps - this.appliedProgJumps);
+    const deltaPerfects = Math.max(0, this.runPerfects - this.appliedProgPerfects);
+    const deltaGrazes = Math.max(0, this.runGrazes - this.appliedProgGrazes);
+    const deltaShards = Math.max(0, this.runMidflightShards - this.appliedProgShards);
+    const deltaScore = Math.max(0, this.score - this.appliedProgScore);
+    const currentRound = this.tier + 1;
+
     const prog = applyRunProgression(
       this.stats,
       {
         mode: this.mode,
-        score: this.score,
-        round: this.tier + 1,
-        successfulJumps: this.successfulJumps,
-        runPerfects: this.runPerfects,
+        score: deltaScore,
+        round: currentRound,
+        successfulJumps: deltaJumps,
+        runPerfects: deltaPerfects,
         maxRunStreak: this.maxRunStreak,
-        runGrazes: this.runGrazes,
-        runMidflightShards: this.runMidflightShards,
+        runGrazes: deltaGrazes,
+        runMidflightShards: deltaShards,
+        countRunMission: !isRevivedCrash,
+        priorRoundRewarded: this.appliedProgRound,
       },
       today
     );
+    this.appliedProgJumps = this.successfulJumps;
+    this.appliedProgPerfects = this.runPerfects;
+    this.appliedProgGrazes = this.runGrazes;
+    this.appliedProgShards = this.runMidflightShards;
+    this.appliedProgScore = this.score;
+    this.appliedProgRound = Math.max(this.appliedProgRound, currentRound);
+
     this.lastRunProgression = {
       runBaseXp: prog.runBaseXp,
       missionXp: prog.missionXp,
@@ -2236,7 +2862,7 @@ export class OrbitSnapEngine {
       unlockedAchievementNames: prog.unlockedAchievements.map((a) => a.name),
     };
 
-    if (this.isNewBest && this.mode !== 'challenge') {
+    if (this.isNewBest && this.mode !== 'challenge' && this.revivesUsedThisRun === 0) {
       if (this.mode === 'daily') {
         this.stats.dailyBestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
       } else {

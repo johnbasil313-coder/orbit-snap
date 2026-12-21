@@ -41,6 +41,7 @@
               aria-label="View Top 3 Records"
             >
               <span class="crown" aria-hidden="true">★</span>
+              <span id="hud-best-mode" class="best-mode-tag hidden">DAILY</span>
               <span id="hud-best">0</span>
             </button>
             <div class="pill shard-pill" id="hud-shard-pill" title="Banked Energy Shards">
@@ -74,7 +75,7 @@
 
             <button
               id="analytics-btn"
-              class="icon-btn"
+              class="icon-btn hidden"
               type="button"
               aria-label="Gameplay analytics dashboard"
               title="Analytics Dashboard"
@@ -256,6 +257,58 @@
         </div>
       </section>
 
+      <!-- Dedicated Centered Second Chance Popup (Shown before Regular Results on eligible Endless crashes) -->
+      <section
+        id="second-chance-overlay"
+        class="overlay second-chance-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Second Chance Revival"
+      >
+        <div class="second-chance-card">
+          <div class="sc-header-row">
+            <span class="sc-eyebrow">SECOND CHANCE</span>
+            <span id="sc-chances-badge" class="sc-chances-badge">2 REVIVALS LEFT</span>
+          </div>
+
+          <div class="sc-score-row">
+            <div class="sc-score-block">
+              <span class="sc-score-label">SCORE</span>
+              <span id="sc-score" class="sc-score-value">0</span>
+            </div>
+            <div class="sc-round-pill" id="sc-round">ROUND 1</div>
+          </div>
+
+          <div id="sc-milestone-gap" class="sc-milestone-gap">★ 100 pts to Black Hole (100)</div>
+
+          <div class="sc-meta-strip">
+            <div class="sc-meta-pill">
+              <span class="sc-meta-label">SHARDS</span>
+              <strong id="sc-shards" class="sc-meta-val shard-val">◆ 0</strong>
+            </div>
+            <div class="sc-meta-pill">
+              <span class="sc-meta-label">REVIVALS LEFT</span>
+              <strong id="sc-remaining" class="sc-meta-val">2 / 2</strong>
+            </div>
+          </div>
+
+          <div class="sc-actions">
+            <button id="sc-ad-btn" class="primary-btn sc-btn-ad" type="button">
+              ▶ WATCH AD &amp; CONTINUE (SIMULATED)
+            </button>
+            <button id="sc-shards-btn" class="sc-btn sc-btn-shards" type="button">
+              USE 15 SHARDS &amp; CONTINUE
+            </button>
+            <button id="sc-retry-btn" class="sc-btn sc-btn-retry" type="button">
+              TRY AGAIN (FREE)
+            </button>
+            <button id="sc-finish-btn" class="sc-btn sc-btn-finish" type="button">
+              FINISH &amp; VIEW RESULTS
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- Game Over Overlay -->
       <section id="gameover-overlay" class="overlay gameover-overlay hidden" aria-label="Game over">
         <div class="gameover-card">
@@ -273,6 +326,7 @@
             <div class="hero-badges">
               <div id="new-best-tag" class="new-best-tag hidden">★ NEW BEST ★</div>
               <div id="rank-badge" class="rank-badge hidden">🏆 #1 TOP 3</div>
+              <div id="classic-saved-tag" class="classic-saved-tag hidden">CLASSIC SAVED: 0</div>
             </div>
           </div>
 
@@ -322,6 +376,9 @@
           </button>
 
           <div class="card-actions">
+            <button id="double-shards-btn" class="double-shards-btn hidden" type="button">
+              ×2 RUN SHARDS (+0 ◆ • SIM AD)
+            </button>
             <button id="retry-btn" class="primary-btn" type="button">
               TAP TO RETRY
             </button>
@@ -367,12 +424,38 @@
             </button>
           </div>
 
-          <div class="modal-tabs" role="tablist" aria-label="Shop categories">
+          <div class="shop-preview-wrap">
+            <canvas
+              id="shop-preview-canvas"
+              width="320"
+              height="84"
+              aria-label="Animated cosmetic preview"
+            ></canvas>
+            <div class="shop-preview-meta">
+              <span id="shop-preview-label" class="shop-preview-label">PREVIEW: PULSE • NEON RIBBON</span>
+              <span id="shop-trial-chip" class="shop-trial-chip hidden">TRIAL: 3 RUNS</span>
+            </div>
+          </div>
+
+          <div class="shop-daily-bonus-row">
+            <div class="shop-daily-bonus-text">
+              <strong>DAILY BONUS SHARDS</strong>
+              <span id="shop-daily-bonus-sub">+15 ◆ once/day via optional Simulated Ad</span>
+            </div>
+            <button id="shop-daily-bonus-btn" class="shop-action-btn ad-btn" type="button">
+              +15 ◆ SIM AD
+            </button>
+          </div>
+
+          <div class="modal-tabs shop-tabs-4" role="tablist" aria-label="Shop categories">
             <button id="shop-tab-orbs" class="modal-tab active" type="button" role="tab" aria-selected="true">
               ORBS
             </button>
             <button id="shop-tab-trails" class="modal-tab" type="button" role="tab" aria-selected="false">
               TRAILS
+            </button>
+            <button id="shop-tab-style" class="modal-tab" type="button" role="tab" aria-selected="false">
+              STYLE
             </button>
             <button id="shop-tab-music" class="modal-tab" type="button" role="tab" aria-selected="false">
               MUSIC
@@ -390,8 +473,17 @@
             </div>
 
             <div id="shop-panel-trails" class="shop-section hidden">
-              <h3 class="shop-section-title">COSMETIC ORB TRAILS</h3>
+              <h3 class="shop-section-title">COSMETIC ORB TRAILS (15)</h3>
               <div id="shop-trails-list" class="shop-list"></div>
+            </div>
+
+            <div id="shop-panel-style" class="shop-section hidden">
+              <h3 class="shop-section-title">LEGENDARY SET BUNDLE</h3>
+              <div id="shop-legendary-box" class="shop-list"></div>
+              <h3 class="shop-section-title shop-sub-heading">TRAIL COLOR TINTS (20 ◆)</h3>
+              <div id="shop-colors-list" class="shop-list"></div>
+              <h3 class="shop-section-title shop-sub-heading">ANIMATED PROFILE FRAMES (50 ◆)</h3>
+              <div id="shop-frames-list" class="shop-list"></div>
             </div>
 
             <div id="shop-panel-music" class="shop-section hidden">
@@ -401,7 +493,7 @@
           </div>
 
           <p class="shop-footnote">
-            Earn <strong>◆ Shards</strong> mid-flight &amp; on every Round-Up. Orbs unlock by score &amp; streak milestones.
+            All ads are <strong>Simulated Local QA Ads</strong> — opt-in, cancellable &amp; zero forced ads.
           </p>
         </div>
       </section>
@@ -427,7 +519,10 @@
 
           <div class="modal-tabs" role="tablist" aria-label="Leaderboard mode">
             <button id="records-tab-endless" class="modal-tab active" type="button" role="tab" aria-selected="true">
-              ENDLESS
+              CLASSIC
+            </button>
+            <button id="records-tab-revived" class="modal-tab" type="button" role="tab" aria-selected="false">
+              REVIVED
             </button>
             <button id="records-tab-daily" class="modal-tab" type="button" role="tab" aria-selected="false">
               DAILY
@@ -641,6 +736,40 @@
             <div id="progress-panel-badges" class="shop-section hidden">
               <h3 class="shop-section-title">PERMANENT ACHIEVEMENTS</h3>
               <div id="progress-badges-list" class="shop-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Clearly Labeled Simulated Rewarded Ad Modal (Local QA Only — Opt-In & Cancellable) -->
+      <section
+        id="sim-ad-overlay"
+        class="overlay shop-overlay sim-ad-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Simulated Rewarded Ad"
+      >
+        <div class="shop-modal sim-ad-modal">
+          <div class="sim-ad-badge">SIMULATED REWARDED AD • LOCAL QA ONLY</div>
+          <h2 id="sim-ad-title" class="sim-ad-title">SIMULATED AD PREVIEW</h2>
+          <p id="sim-ad-reward-desc" class="sim-ad-desc">
+            No real ad network or payment is used. Finish the timer to claim your optional reward.
+          </p>
+          <div class="sim-ad-progress-track" aria-hidden="true">
+            <div id="sim-ad-progress-fill" class="sim-ad-progress-fill" style="width: 0%"></div>
+          </div>
+          <p id="sim-ad-status" class="sim-ad-status">Simulating ad... 1.5s</p>
+          <div class="sim-ad-actions">
+            <button id="sim-ad-claim-btn" class="primary-btn compact-primary" type="button" disabled>
+              WAIT FOR REWARD...
+            </button>
+            <div class="secondary-row">
+              <button id="sim-ad-cancel-btn" class="secondary-btn compact-btn" type="button">
+                CANCEL (0 REWARD)
+              </button>
+              <button id="sim-ad-fail-btn" class="secondary-btn compact-btn danger-btn" type="button">
+                SIMULATE FAIL
+              </button>
             </div>
           </div>
         </div>

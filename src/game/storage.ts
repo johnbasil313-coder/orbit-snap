@@ -1,5 +1,11 @@
 import { getTodayDateString } from './constants';
 import {
+  VALID_ORB_IDS,
+  VALID_PROFILE_FRAME_IDS,
+  VALID_TRAIL_COLOR_IDS,
+  VALID_TRAIL_IDS,
+} from './cosmetics';
+import {
   VALID_ACHIEVEMENT_IDS,
   VALID_AURAS,
   ensureDailyMissionsForDate,
@@ -9,20 +15,21 @@ import {
   sanitizeGuestNickname,
 } from './progression';
 import type {
+  ActiveTrialState,
   AudioThemeId,
   CosmeticAuraId,
   GhostPoint,
   LeaderboardEntry,
   OrbSkinId,
   PersistentStats,
+  ProfileFrameId,
+  TrailColorId,
   TrailStyleId,
 } from './types';
 
 const LEGACY_STORAGE_KEY = 'orbit_snap_stats_v1';
 export const STATS_STORAGE_KEY = 'orbit_snap_stats_v2';
 
-const VALID_SKINS = new Set<OrbSkinId>(['pulse', 'solar', 'ghost', 'prism']);
-const VALID_TRAILS = new Set<TrailStyleId>(['ribbon', 'lightning', 'starburst', 'matrix']);
 const VALID_AUDIO = new Set<AudioThemeId>(['synthwave', 'chiptune', 'deepspace']);
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_TOP_ENTRIES = 3;
@@ -40,12 +47,25 @@ export function makeDefaultStats(today = getTodayDateString()): PersistentStats 
     bestGhost: [],
     dailyBestGhost: [],
     topEndless: [],
+    topRevivedEndless: [],
     dailyTopByDate: {},
     selectedSkin: 'pulse',
+    ownedOrbs: ['pulse'],
     ownedTrails: ['ribbon'],
     selectedTrail: 'ribbon',
+    ownedTrailColors: ['default'],
+    selectedTrailColor: 'default',
+    ownedProfileFrames: ['none'],
+    selectedProfileFrame: 'none',
+    legendarySetOwned: false,
+    adUnlockProgress: {},
+    activeOrbTrial: null,
+    activeTrailTrial: null,
+    dailyBonusDate: null,
+    highestRoundReached: 1,
     ownedAudioThemes: ['synthwave'],
     selectedAudioTheme: 'synthwave',
+    selectedMode: 'endless',
     guestNickname: '',
     xp: 0,
     selectedAura: 'none',
@@ -104,7 +124,7 @@ function sanitizeLeaderboardList(raw: unknown): LeaderboardEntry[] {
     const e = item as Partial<LeaderboardEntry>;
     if (typeof e.score !== 'number' || !Number.isFinite(e.score) || e.score <= 0) continue;
     const date = typeof e.date === 'string' && DATE_REGEX.test(e.date) ? e.date : null;
-    const orb = e.orb && VALID_SKINS.has(e.orb) ? e.orb : null;
+    const orb = e.orb && VALID_ORB_IDS.has(e.orb) ? e.orb : null;
     const round =
       typeof e.round === 'number' && Number.isFinite(e.round) && e.round >= 1
         ? Math.floor(e.round)
@@ -113,12 +133,25 @@ function sanitizeLeaderboardList(raw: unknown): LeaderboardEntry[] {
       typeof e.bestStreak === 'number' && Number.isFinite(e.bestStreak) && e.bestStreak >= 0
         ? Math.floor(e.bestStreak)
         : null;
+    const cleanNick = sanitizeGuestNickname(e.nickname);
+    const revivesUsed =
+      typeof e.revivesUsed === 'number' && Number.isFinite(e.revivesUsed) && e.revivesUsed >= 1
+        ? Math.min(2, Math.floor(e.revivesUsed))
+        : undefined;
+    const classicScore =
+      typeof e.classicScore === 'number' && Number.isFinite(e.classicScore) && e.classicScore >= 0
+        ? Math.floor(e.classicScore)
+        : undefined;
     out.push({
       score: Math.floor(e.score),
       date,
       orb,
       round,
       bestStreak,
+      nickname: cleanNick ? cleanNick : null,
+      ...(revivesUsed !== undefined ? { revivesUsed } : {}),
+      ...(classicScore !== undefined ? { classicScore } : {}),
+      ...(typeof e.runToken === 'string' && e.runToken.length > 0 ? { runToken: e.runToken } : {}),
       ...(e.legacy ? { legacy: true } : {}),
     });
   }
@@ -152,8 +185,12 @@ export function insertLeaderboardEntry(
   if (candidate.score <= 0) {
     return { entries: list.map((e) => ({ ...e })), rank: null };
   }
+  // If runToken matches an existing entry (e.g. revived run updated after a 2nd revive), replace it cleanly
+  const filtered = candidate.runToken
+    ? list.filter((e) => e.runToken !== candidate.runToken)
+    : list;
   const tagged = [
-    ...list.map((e) => ({ entry: { ...e }, isNew: false })),
+    ...filtered.map((e) => ({ entry: { ...e }, isNew: false })),
     { entry: { ...candidate }, isNew: true },
   ];
   tagged.sort((a, b) => {
@@ -188,6 +225,37 @@ export function pruneDailyTopMap(
   return next;
 }
 
+function sanitizeTrial(
+  raw: unknown,
+  validIds: Set<string>
+): ActiveTrialState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const t = raw as Partial<ActiveTrialState>;
+  if (typeof t.itemId !== 'string' || !validIds.has(t.itemId)) return null;
+  if (typeof t.runsRemaining !== 'number' || !Number.isFinite(t.runsRemaining)) return null;
+  const runs = Math.floor(t.runsRemaining);
+  if (runs <= 0) return null;
+  const source: 'ad_trial' | 'shard_rental' =
+    t.source === 'shard_rental' ? 'shard_rental' : 'ad_trial';
+  return { itemId: t.itemId, runsRemaining: Math.min(runs, 10), source };
+}
+
+function sanitizeAdProgress(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      (VALID_ORB_IDS.has(k as OrbSkinId) || VALID_TRAIL_IDS.has(k as TrailStyleId)) &&
+      typeof v === 'number' &&
+      Number.isFinite(v) &&
+      v > 0
+    ) {
+      out[k] = Math.min(50, Math.floor(v));
+    }
+  }
+  return out;
+}
+
 export function sanitizeStats(
   parsed: Partial<PersistentStats>,
   preserveMuteFlags: boolean,
@@ -200,18 +268,53 @@ export function sanitizeStats(
       : today;
   const sameDay = parsedDate === today;
 
+  const ownedOrbsRaw = Array.isArray(parsed.ownedOrbs)
+    ? parsed.ownedOrbs.filter((o): o is OrbSkinId => VALID_ORB_IDS.has(o))
+    : [];
+  if (!ownedOrbsRaw.includes('pulse')) ownedOrbsRaw.unshift('pulse');
+  const ownedOrbs = Array.from(new Set(ownedOrbsRaw));
+
   const skin: OrbSkinId =
-    parsed.selectedSkin && VALID_SKINS.has(parsed.selectedSkin) ? parsed.selectedSkin : 'pulse';
+    parsed.selectedSkin && VALID_ORB_IDS.has(parsed.selectedSkin) ? parsed.selectedSkin : 'pulse';
 
   const ownedTrailsRaw = Array.isArray(parsed.ownedTrails)
-    ? parsed.ownedTrails.filter((t): t is TrailStyleId => VALID_TRAILS.has(t))
+    ? parsed.ownedTrails.filter((t): t is TrailStyleId => VALID_TRAIL_IDS.has(t))
     : [];
   if (!ownedTrailsRaw.includes('ribbon')) ownedTrailsRaw.unshift('ribbon');
   const ownedTrails = Array.from(new Set(ownedTrailsRaw));
   const selectedTrail: TrailStyleId =
-    parsed.selectedTrail && ownedTrails.includes(parsed.selectedTrail)
+    parsed.selectedTrail && VALID_TRAIL_IDS.has(parsed.selectedTrail)
       ? parsed.selectedTrail
       : 'ribbon';
+
+  const ownedColorsRaw = Array.isArray(parsed.ownedTrailColors)
+    ? parsed.ownedTrailColors.filter((c): c is TrailColorId => VALID_TRAIL_COLOR_IDS.has(c))
+    : [];
+  if (!ownedColorsRaw.includes('default')) ownedColorsRaw.unshift('default');
+  const ownedTrailColors = Array.from(new Set(ownedColorsRaw));
+  const selectedTrailColor: TrailColorId =
+    parsed.selectedTrailColor && ownedTrailColors.includes(parsed.selectedTrailColor)
+      ? parsed.selectedTrailColor
+      : 'default';
+
+  const ownedFramesRaw = Array.isArray(parsed.ownedProfileFrames)
+    ? parsed.ownedProfileFrames.filter((f): f is ProfileFrameId => VALID_PROFILE_FRAME_IDS.has(f))
+    : [];
+  if (!ownedFramesRaw.includes('none')) ownedFramesRaw.unshift('none');
+  const ownedProfileFrames = Array.from(new Set(ownedFramesRaw));
+  const selectedProfileFrame: ProfileFrameId =
+    parsed.selectedProfileFrame && ownedProfileFrames.includes(parsed.selectedProfileFrame)
+      ? parsed.selectedProfileFrame
+      : 'none';
+
+  const legendarySetOwned = Boolean(parsed.legendarySetOwned);
+  const adUnlockProgress = sanitizeAdProgress(parsed.adUnlockProgress);
+  const activeOrbTrial = sanitizeTrial(parsed.activeOrbTrial, VALID_ORB_IDS as Set<string>);
+  const activeTrailTrial = sanitizeTrial(parsed.activeTrailTrial, VALID_TRAIL_IDS as Set<string>);
+  const dailyBonusDate =
+    typeof parsed.dailyBonusDate === 'string' && DATE_REGEX.test(parsed.dailyBonusDate)
+      ? parsed.dailyBonusDate
+      : null;
 
   const ownedAudioRaw = Array.isArray(parsed.ownedAudioThemes)
     ? parsed.ownedAudioThemes.filter((a): a is AudioThemeId => VALID_AUDIO.has(a))
@@ -243,6 +346,7 @@ export function sanitizeStats(
       legacy: true,
     }).entries;
   }
+  const topRevivedEndless = sanitizeLeaderboardList(parsed.topRevivedEndless);
 
   const dailyTopByDate = sanitizeDailyTopMap(parsed.dailyTopByDate);
   if (rawDailyBest > 0) {
@@ -288,6 +392,13 @@ export function sanitizeStats(
       ? Math.max(shards, Math.floor(parsed.lifetimeShardsCollected))
       : shards;
   const dailyMissions = ensureDailyMissionsForDate(parsed.dailyMissions, today);
+  const derivedBestRound = Math.floor(Math.max(bestScore, rawDailyBest) / 10) + 1;
+  const highestRoundReached =
+    typeof parsed.highestRoundReached === 'number' &&
+    Number.isFinite(parsed.highestRoundReached) &&
+    parsed.highestRoundReached >= 1
+      ? Math.max(derivedBestRound, Math.floor(parsed.highestRoundReached))
+      : Math.max(1, derivedBestRound);
 
   return {
     bestScore: Math.max(bestScore, topEndless[0]?.score ?? 0),
@@ -309,12 +420,25 @@ export function sanitizeStats(
     bestGhost: sanitizeGhostTimeline(parsed.bestGhost),
     dailyBestGhost: sameDay ? sanitizeGhostTimeline(parsed.dailyBestGhost) : [],
     topEndless,
+    topRevivedEndless,
     dailyTopByDate: pruneDailyTopMap(dailyTopByDate),
     selectedSkin: skin,
+    ownedOrbs,
     ownedTrails,
     selectedTrail,
+    ownedTrailColors,
+    selectedTrailColor,
+    ownedProfileFrames,
+    selectedProfileFrame,
+    legendarySetOwned,
+    adUnlockProgress,
+    activeOrbTrial,
+    activeTrailTrial,
+    dailyBonusDate,
+    highestRoundReached,
     ownedAudioThemes,
     selectedAudioTheme,
+    selectedMode: parsed.selectedMode === 'daily' ? 'daily' : 'endless',
     guestNickname: sanitizeGuestNickname(parsed.guestNickname),
     xp,
     selectedAura,

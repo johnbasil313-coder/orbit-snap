@@ -209,8 +209,9 @@ describe('OrbitSnapEngine simulation', () => {
     expect(p10.name).not.toBe(p20.name);
   });
 
-  it('immediately upgrades upcoming rings to moving orbits and emits tierUp when crossing 10 points', () => {
+  it('immediately upgrades upcoming rings to moving orbits and emits tierUp when crossing 10 points (Daily score-based mode)', () => {
     const engine = new OrbitSnapEngine({ rng: createSeededRng(77), persist: false });
+    engine.setMode('daily');
     const events: GameEvent[] = [];
     engine.onEvent((e) => events.push(e));
 
@@ -361,8 +362,9 @@ describe('OrbitSnapEngine simulation', () => {
     expect(a.feverShield).toBe(true);
   });
 
-  it('spawns Round 4 injected Laser Gate in the open phase so players are never trapped', () => {
+  it('spawns Round 4 injected Laser Gate in the open phase so players are never trapped (Daily score-based mode)', () => {
     const engine = new OrbitSnapEngine({ rng: createSeededRng(101), persist: false });
+    engine.setMode('daily');
     engine.handleTap();
     engine.score = 29;
     engine.tier = 2;

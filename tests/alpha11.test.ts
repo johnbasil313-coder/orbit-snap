@@ -359,7 +359,7 @@ describe('Alpha 1.1: Persistent Top 3 Leaderboards, Legacy Migration & PB Chase 
         next.x,
         next.y
       )!;
-      engine.orb.angle = perfect ? pAngle : pAngle + 0.14;
+      engine.orb.angle = perfect ? pAngle : pAngle + 0.17;
       const pos = getOrbitPosition(curr.x, curr.y, curr.radius, engine.orb.angle);
       engine.orb.x = pos.x;
       engine.orb.y = pos.y;
@@ -420,16 +420,20 @@ describe('Alpha 1.1: Chrono Crystal Experiment, Seed Isolation & Ghost Fairness'
     engine.onEvent((e) => events.push(e));
     engine.handleTap(); // title -> playing
 
-    // Round 1: score < 10 -> zero Chrono Crystals
+    // Jumps 1..7: zero Chrono Crystals before guaranteed 8–12 window
     expect(engine.chronoCrystals.length).toBe(0);
+    expect(engine.guaranteedChronoRingIndex).toBeGreaterThanOrEqual(8);
+    expect(engine.guaranteedChronoRingIndex).toBeLessThanOrEqual(12);
 
-    // Enter Round 2 (score >= 10) -> next spawned ring generates a Chrono Crystal
-    engine.score = 12;
-    engine.tier = 1;
-    aimAndLaunchPerfect(engine);
-    stepUntilLandedOrDead(engine);
+    // Advance until lookahead reaches guaranteedChronoRingIndex (8..12) -> guaranteed first Chrono Crystal spawns
+    for (let step = 0; step < 6 && engine.chronoCrystals.length === 0; step++) {
+      engine.update(0.04);
+      aimAndLaunchPerfect(engine);
+      stepUntilLandedOrDead(engine);
+    }
     expect(engine.chronoCrystals.length).toBe(1);
     const spawnIndex1 = engine.chronoCrystals[0].ringIndex;
+    expect(spawnIndex1).toBe(engine.guaranteedChronoRingIndex);
     expect(events.some((e) => e.type === 'chronoSpawn')).toBe(true);
 
     // Place a Chrono Crystal directly on the flight line to next ring and collect mid-flight

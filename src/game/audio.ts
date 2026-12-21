@@ -704,6 +704,12 @@ export class SoundEngine {
       case 'freeRecovery':
         this.playFreeRecovery();
         break;
+      case 'reviveStart':
+        this.playFreeRecovery();
+        break;
+      case 'reviveShieldSave':
+        this.playShieldSave();
+        break;
       case 'pbClose5':
         if (this.pbCuesEnabled) this.playPbClose(false);
         break;

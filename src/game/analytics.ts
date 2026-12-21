@@ -694,7 +694,15 @@ export class GameplayAnalytics {
 
   public trackShardsSpent(
     amount: number,
-    itemType: 'trail' | 'audio',
+    itemType:
+      | 'trail'
+      | 'audio'
+      | 'orb'
+      | 'orb_rental'
+      | 'trail_color'
+      | 'profile_frame'
+      | 'bundle'
+      | 'revive',
     itemId: string,
     balance: number
   ): void {
