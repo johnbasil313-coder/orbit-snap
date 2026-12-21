@@ -1,32 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="45%" r="65%">
-      <stop offset="0%" stop-color="#131a3a"/>
-      <stop offset="100%" stop-color="#050712"/>
-    </radialGradient>
-    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="35%" stop-color="#38f2ff"/>
-      <stop offset="100%" stop-color="#38f2ff" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="orbGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="40%" stop-color="#ff3ef2"/>
-      <stop offset="100%" stop-color="#ff3ef2" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38f2ff"/>
-      <stop offset="100%" stop-color="#7c5cff"/>
+    <linearGradient id="bg" x1="12" y1="6" x2="96" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090D24"/>
+      <stop offset="52%" stop-color="#06091A"/>
+      <stop offset="100%" stop-color="#040610"/>
     </linearGradient>
+    <radialGradient id="nebCyan" cx="32" cy="76" r="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38F2FF" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#1C4D7A" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#050712" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nebMag" cx="76" cy="30" r="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF3EF2" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#45114A" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#050712" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="trail" x1="34" y1="55" x2="61" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38F2FF" stop-opacity="0.1"/>
+      <stop offset="55%" stop-color="#38F2FF" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+    </linearGradient>
+    <radialGradient id="orbGlow" cx="59.5" cy="49" r="11" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="38%" stop-color="#38F2FF" stop-opacity="0.92"/>
+      <stop offset="72%" stop-color="#38F2FF" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#38F2FF" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="288" r="136" fill="none" stroke="url(#ringGrad)" stroke-width="14" opacity="0.9"/>
-  <circle cx="256" cy="288" r="168" fill="none" stroke="#38f2ff" stroke-width="4" opacity="0.22"/>
-  <circle cx="256" cy="288" r="34" fill="url(#coreGlow)"/>
-  <circle cx="256" cy="288" r="12" fill="#ffffff"/>
-  <path d="M 352 192 Q 372 150 326 112" fill="none" stroke="#ff3ef2" stroke-width="12" stroke-linecap="round" opacity="0.8"/>
-  <circle cx="352" cy="192" r="56" fill="url(#orbGlow)"/>
-  <circle cx="352" cy="192" r="24" fill="#ffffff"/>
-  <circle cx="170" cy="118" r="44" fill="none" stroke="#ff3ef2" stroke-width="8" stroke-dasharray="14 10" opacity="0.85"/>
-  <circle cx="170" cy="118" r="10" fill="#ff3ef2"/>
+  <rect width="108" height="108" fill="url(#bg)"/>
+  <rect width="108" height="108" fill="url(#nebCyan)"/>
+  <rect width="108" height="108" fill="url(#nebMag)"/>
+  <circle cx="21" cy="24" r="1.2" fill="#B8E6FF" opacity="0.65"/>
+  <circle cx="87" cy="78" r="1.1" fill="#FFFFFF" opacity="0.55"/>
+  <circle cx="25" cy="88" r="0.9" fill="#FFB6F9" opacity="0.45"/>
+  <circle cx="89" cy="20" r="1.0" fill="#84F3FF" opacity="0.5"/>
+  <circle cx="40" cy="68" r="16" fill="none" stroke="#38F2FF" stroke-opacity="0.24" stroke-width="6.4"/>
+  <circle cx="40" cy="68" r="16" fill="none" stroke="#38F2FF" stroke-width="2.8"/>
+  <circle cx="40" cy="68" r="2.5" fill="#38F2FF" opacity="0.42"/>
+  <circle cx="71" cy="36" r="11.5" fill="none" stroke="#FF3EF2" stroke-opacity="0.28" stroke-width="5.8"/>
+  <circle cx="71" cy="36" r="11.5" fill="none" stroke="#FF3EF2" stroke-width="2.6"/>
+  <circle cx="71" cy="36" r="4.8" fill="#FF3EF2" opacity="0.35"/>
+  <circle cx="71" cy="36" r="2.2" fill="#FFD4FD"/>
+  <path d="M35.5,52.8 Q44,53.5 57.5,48.2 L60.2,51.2 Q45.5,58.4 33.5,55.2 Z" fill="url(#trail)"/>
+  <line x1="61.5" y1="46.5" x2="67.2" y2="40.2" stroke="#FF7EF7" stroke-opacity="0.68" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="59.5" cy="49" r="11" fill="url(#orbGlow)"/>
+  <circle cx="59.5" cy="49" r="6" fill="#38F2FF"/>
+  <circle cx="59.5" cy="49" r="3.7" fill="#FFFFFF"/>
 </svg>

@@ -713,6 +713,17 @@ export class SoundEngine {
       case 'newBest':
         if (this.pbCuesEnabled) this.playNewBest();
         break;
+      case 'progressionUpdated':
+        if (event.progression?.leveledUp) {
+          this.playLevelUp();
+        } else if (
+          event.progression &&
+          (event.progression.completedMissionTitles.length > 0 ||
+            event.progression.unlockedAchievementNames.length > 0)
+        ) {
+          this.playMissionComplete();
+        }
+        break;
       case 'decayWarn':
         this.playDecayTick();
         break;
@@ -934,6 +945,18 @@ export class SoundEngine {
     fanfare.forEach((freq, i) => {
       this.playTone(freq, freq, 0.26, 'triangle', 0.24, i * 0.075);
     });
+  }
+
+  private playLevelUp(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      this.playTone(freq, freq * 1.01, 0.24, 'triangle', 0.18, i * 0.06);
+    });
+  }
+
+  private playMissionComplete(): void {
+    this.playTone(659.25, 783.99, 0.18, 'sine', 0.15);
+    this.playTone(987.77, 1046.5, 0.22, 'triangle', 0.14, 0.07);
   }
 
   private playDecayTick(): void {

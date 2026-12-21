@@ -10,6 +10,14 @@ export type OrbSkinId = 'pulse' | 'solar' | 'ghost' | 'prism';
 
 export type TrailStyleId = 'ribbon' | 'lightning' | 'starburst' | 'matrix';
 
+export type CosmeticAuraId =
+  | 'none'
+  | 'stardust'
+  | 'comet_halo'
+  | 'nebula_crown'
+  | 'nova_flare'
+  | 'eclipse_ring';
+
 export type AudioThemeId = 'synthwave' | 'chiptune' | 'deepspace';
 
 export type FailReason =
@@ -305,6 +313,42 @@ export interface ShopAudioDef {
   accent: string;
 }
 
+export interface CosmeticAuraDef {
+  id: CosmeticAuraId;
+  name: string;
+  desc: string;
+  unlockLevel: number;
+  accent: string;
+}
+
+export interface DailyMissionProgress {
+  id: string;
+  kind: 'jumps' | 'runs' | 'perfects' | 'streak' | 'points' | 'daily_run' | 'shards' | 'round2';
+  title: string;
+  target: number;
+  progress: number;
+  xpReward: number;
+  claimed: boolean;
+}
+
+export interface DailyMissionState {
+  date: string;
+  missions: DailyMissionProgress[];
+}
+
+export interface RunProgressionSnapshot {
+  runBaseXp: number;
+  missionXp: number;
+  achievementXp: number;
+  totalXpGained: number;
+  levelBefore: number;
+  levelAfter: number;
+  leveledUp: boolean;
+  newlyUnlockedAuras: CosmeticAuraId[];
+  completedMissionTitles: string[];
+  unlockedAchievementNames: string[];
+}
+
 /** Persistent Top-3 leaderboard entry. Missing fields on migrated legacy saves stay null (never invented). */
 export interface LeaderboardEntry {
   score: number;
@@ -334,6 +378,18 @@ export interface PersistentStats {
   selectedTrail: TrailStyleId;
   ownedAudioThemes: AudioThemeId[];
   selectedAudioTheme: AudioThemeId;
+  /** Alpha 1.2 local optional guest nickname (never transmitted; zero PII in analytics) */
+  guestNickname: string;
+  /** Alpha 1.2 persistent XP earned from successful play, missions & achievements */
+  xp: number;
+  /** Alpha 1.2 strictly visual orb aura unlocked by XP level */
+  selectedAura: CosmeticAuraId;
+  /** Alpha 1.2 one-time permanent achievement IDs */
+  unlockedAchievements: string[];
+  /** Tracks lifetime shards collected for achievements (preserved on migration) */
+  lifetimeShardsCollected: number;
+  /** Alpha 1.2 three achievable daily missions (rolls over cleanly per YYYY-MM-DD) */
+  dailyMissions: DailyMissionState;
   muted: boolean;
   musicMuted: boolean;
   /** Optional sound/haptics for Personal-Best chase cues (5 away, 1 away, New Best) */
@@ -350,7 +406,21 @@ export interface GameSnapshot {
   runSeed: string;
   skin: OrbSkinId;
   trail: TrailStyleId;
+  aura: CosmeticAuraId;
   audioTheme: AudioThemeId;
+  guestNickname: string;
+  xp: number;
+  level: number;
+  xpIntoLevel: number;
+  xpForNext: number;
+  pilotTitle: string;
+  dailyMissions: DailyMissionProgress[];
+  unlockedAchievementsCount: number;
+  totalAchievementsCount: number;
+  nextUnlockLabel: string;
+  nextUnlockDetail: string;
+  nextUnlockRatio: number;
+  lastRunProgression: RunProgressionSnapshot | null;
   shards: number;
   runShards: number;
   score: number;
@@ -423,6 +493,7 @@ export type GameEventType =
   | 'pbClose5'
   | 'pbClose1'
   | 'newBest'
+  | 'progressionUpdated'
   | 'decayWarn'
   | 'crash'
   | 'stateChange';
@@ -442,5 +513,8 @@ export interface GameEvent {
   shardSource?: 'midflight' | 'round_up';
   pbRemaining?: number;
   jumpsAfterPickup?: number;
+  progression?: RunProgressionSnapshot;
+  completedMissionIds?: string[];
+  unlockedAchievementIds?: string[];
   snapshot?: GameSnapshot;
 }

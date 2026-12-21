@@ -1190,6 +1190,9 @@ export class OrbitSnapRenderer {
       ctx.restore();
     }
 
+    // Visual-only level-unlocked cosmetic orb aura (zero gameplay/hitbox effect)
+    this.drawCosmeticAura(ctx, engine, orb.x, orb.y, orb.radius);
+
     // Outer neon bloom + bright core
     ctx.save();
     const bloomR = orb.radius * (engine.feverActive ? 3.2 : 2.6);
@@ -1206,6 +1209,102 @@ export class OrbitSnapRenderer {
     ctx.beginPath();
     ctx.arc(orb.x, orb.y, orb.radius * 0.78, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /** Strictly visual level-unlocked orb auras — zero hitbox, physics, or aiming impact */
+  private drawCosmeticAura(
+    ctx: CanvasRenderingContext2D,
+    engine: OrbitSnapEngine,
+    x: number,
+    y: number,
+    radius: number
+  ): void {
+    const aura = engine.stats.selectedAura;
+    if (!aura || aura === 'none') return;
+
+    const t = engine.elapsed;
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (aura === 'stardust') {
+      const orbitR = radius + 8.5;
+      for (let i = 0; i < 5; i++) {
+        const ang = t * 2.1 + (i * Math.PI * 2) / 5;
+        const px = Math.cos(ang) * orbitR;
+        const py = Math.sin(ang) * orbitR;
+        ctx.fillStyle = i % 2 === 0 ? '#ffe156' : '#7cf6ff';
+        ctx.globalAlpha = 0.58 + Math.sin(t * 5 + i * 1.4) * 0.24;
+        ctx.beginPath();
+        ctx.arc(px, py, i % 2 === 0 ? 1.9 : 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (aura === 'comet_halo') {
+      const r = radius + 8;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#38f2ff';
+      ctx.globalAlpha = 0.62;
+      const a1 = t * 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, a1, a1 + 1.35);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#a8f8ff';
+      ctx.globalAlpha = 0.52;
+      const a2 = -t * 2.1 + Math.PI;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, a2, a2 + 1.1);
+      ctx.stroke();
+    } else if (aura === 'nebula_crown') {
+      const r = radius + 9;
+      ctx.strokeStyle = '#ff4fd8';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      ctx.globalAlpha = 0.58;
+      ctx.rotate(t * 1.4);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = 0; i < 3; i++) {
+        const ang = (i * Math.PI * 2) / 3;
+        ctx.fillStyle = '#d38bff';
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * r, Math.sin(ang) * r, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (aura === 'nova_flare') {
+      ctx.rotate(t * 1.15);
+      ctx.strokeStyle = '#ff9f1c';
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.65;
+      for (let i = 0; i < 6; i++) {
+        const ang = (i * Math.PI) / 3;
+        const inner = radius + 4.5;
+        const outer = radius + 9.5 + (i % 2 === 0 ? 2 : 0);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * inner, Math.sin(ang) * inner);
+        ctx.lineTo(Math.cos(ang) * outer, Math.sin(ang) * outer);
+        ctx.stroke();
+      }
+    } else if (aura === 'eclipse_ring') {
+      ctx.strokeStyle = '#a86bff';
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 8.2, t * 1.7, t * 1.7 + Math.PI * 1.35);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#38f2ff';
+      ctx.lineWidth = 1.3;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 11.2, -t * 1.35, -t * 1.35 + Math.PI * 1.15);
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
 

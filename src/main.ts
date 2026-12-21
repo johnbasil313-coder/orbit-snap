@@ -19,6 +19,14 @@ import { OrbitSnapEngine } from './game/engine';
 import { HapticsManager } from './game/haptics';
 import { initNativeBridge } from './game/native';
 import { PerformanceMonitor } from './game/performance';
+import {
+  ACHIEVEMENTS,
+  COSMETIC_AURAS,
+  getCosmeticAuraDef,
+  getLevelProgress,
+  getNextUnlockInfo,
+  isAuraUnlocked,
+} from './game/progression';
 import { OrbitSnapRenderer } from './game/renderer';
 import { deliverShareOrCopy, formatShareCard, formatShotGrid } from './game/share';
 import type { FailReason, GameSnapshot, LeaderboardEntry, MedalTier } from './game/types';
@@ -64,6 +72,11 @@ const titleOverlay = mustGet<HTMLElement>('title-overlay');
 const titleChallengeBanner = mustGet<HTMLDivElement>('title-challenge-banner');
 const titleChallengeText = mustGet<HTMLSpanElement>('title-challenge-text');
 const titleChallengeExit = mustGet<HTMLButtonElement>('title-challenge-exit');
+const progressOpenBtn = mustGet<HTMLButtonElement>('progress-open-btn');
+const homeLevelBadge = mustGet<HTMLSpanElement>('home-level-badge');
+const homePilotLabel = mustGet<HTMLSpanElement>('home-pilot-label');
+const homeNextUnlock = mustGet<HTMLSpanElement>('home-next-unlock');
+const homeXpFill = mustGet<HTMLDivElement>('home-xp-fill');
 const orbPickerBtn = mustGet<HTMLButtonElement>('orb-picker-btn');
 const activeOrbDot = mustGet<HTMLSpanElement>('active-orb-dot');
 const activeOrbName = mustGet<HTMLElement>('active-orb-name');
@@ -112,6 +125,7 @@ const analyticsCloseBtn = mustGet<HTMLButtonElement>('analytics-close-btn');
 const analyticsOptBtn = mustGet<HTMLButtonElement>('analytics-opt-btn');
 const analyticsToast = mustGet<HTMLParagraphElement>('analytics-toast');
 const analyticsKpiGrid = mustGet<HTMLDivElement>('analytics-kpi-grid');
+const analyticsProgressionGrid = mustGet<HTMLDivElement>('analytics-progression-grid');
 const analyticsChronoGrid = mustGet<HTMLDivElement>('analytics-chrono-grid');
 const analyticsEconomyGrid = mustGet<HTMLDivElement>('analytics-economy-grid');
 const analyticsFailBars = mustGet<HTMLDivElement>('analytics-fail-bars');
@@ -141,7 +155,32 @@ const shotStripWrap = mustGet<HTMLDivElement>('shot-strip-wrap');
 const shotStripLabel = mustGet<HTMLSpanElement>('shot-strip-label');
 const shotStripCount = mustGet<HTMLSpanElement>('shot-strip-count');
 const shotStripEl = mustGet<HTMLDivElement>('shot-strip');
+const runProgressStrip = mustGet<HTMLButtonElement>('run-progress-strip');
+const runXpBadge = mustGet<HTMLSpanElement>('run-xp-badge');
+const runNextUnlock = mustGet<HTMLSpanElement>('run-next-unlock');
+const runXpFill = mustGet<HTMLDivElement>('run-xp-fill');
+const runProgressChips = mustGet<HTMLDivElement>('run-progress-chips');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
+
+const progressOverlay = mustGet<HTMLElement>('progress-overlay');
+const progressCloseBtn = mustGet<HTMLButtonElement>('progress-close-btn');
+const progressLevelPill = mustGet<HTMLSpanElement>('progress-level-pill');
+const progressTitleText = mustGet<HTMLSpanElement>('progress-title-text');
+const progressXpNumbers = mustGet<HTMLSpanElement>('progress-xp-numbers');
+const progressXpFill = mustGet<HTMLDivElement>('progress-xp-fill');
+const guestNicknameInput = mustGet<HTMLInputElement>('guest-nickname-input');
+const guestNicknameSave = mustGet<HTMLButtonElement>('guest-nickname-save');
+const progressTabMissions = mustGet<HTMLButtonElement>('progress-tab-missions');
+const progressTabRewards = mustGet<HTMLButtonElement>('progress-tab-rewards');
+const progressTabBadges = mustGet<HTMLButtonElement>('progress-tab-badges');
+const progressToast = mustGet<HTMLParagraphElement>('progress-toast');
+const progressPanelMissions = mustGet<HTMLDivElement>('progress-panel-missions');
+const progressPanelRewards = mustGet<HTMLDivElement>('progress-panel-rewards');
+const progressPanelBadges = mustGet<HTMLDivElement>('progress-panel-badges');
+const missionsDateLabel = mustGet<HTMLSpanElement>('missions-date-label');
+const progressMissionsList = mustGet<HTMLDivElement>('progress-missions-list');
+const progressAurasList = mustGet<HTMLDivElement>('progress-auras-list');
+const progressBadgesList = mustGet<HTMLDivElement>('progress-badges-list');
 const challengeBtn = mustGet<HTMLButtonElement>('challenge-btn');
 const challengeFairnessNote = mustGet<HTMLParagraphElement>('challenge-fairness-note');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
@@ -178,10 +217,12 @@ let analyticsToastTimeout: number | null = null;
 let challengeToastTimeout: number | null = null;
 let shareToastTimeout: number | null = null;
 let globalToastTimeout: number | null = null;
+let progressToastTimeout: number | null = null;
 
-type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics';
+type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics' | 'progress';
 let activeModal: ActiveModal = 'none';
 let activeShopTab: 'orbs' | 'trails' | 'music' = 'orbs';
+let activeProgressTab: 'missions' | 'rewards' | 'badges' = 'missions';
 let activeRecordsTab: 'endless' | 'daily' = 'endless';
 let selectedDailyRecordDate = engine.stats.dailyDate;
 
@@ -280,12 +321,21 @@ function showAnalyticsToast(message: string): void {
   analyticsToastTimeout = window.setTimeout(() => analyticsToast.classList.add('hidden'), 2200);
 }
 
+function showProgressToast(message: string, isWarn = false): void {
+  progressToast.textContent = message;
+  progressToast.classList.toggle('warn', isWarn);
+  progressToast.classList.remove('hidden');
+  if (progressToastTimeout !== null) window.clearTimeout(progressToastTimeout);
+  progressToastTimeout = window.setTimeout(() => progressToast.classList.add('hidden'), 2200);
+}
+
 function setActiveModal(modal: ActiveModal): void {
   activeModal = modal;
   shopOverlay.classList.toggle('hidden', modal !== 'shop');
   recordsOverlay.classList.toggle('hidden', modal !== 'records');
   challengeOverlay.classList.toggle('hidden', modal !== 'challenge');
   analyticsOverlay.classList.toggle('hidden', modal !== 'analytics');
+  progressOverlay.classList.toggle('hidden', modal !== 'progress');
 
   if (modal === 'shop') {
     shopToast.classList.add('hidden');
@@ -298,6 +348,161 @@ function setActiveModal(modal: ActiveModal): void {
   } else if (modal === 'analytics') {
     analyticsToast.classList.add('hidden');
     renderAnalyticsDashboard();
+  } else if (modal === 'progress') {
+    progressToast.classList.add('hidden');
+    renderProgressModal();
+  }
+}
+
+function setProgressTab(tab: 'missions' | 'rewards' | 'badges'): void {
+  activeProgressTab = tab;
+  progressTabMissions.classList.toggle('active', tab === 'missions');
+  progressTabMissions.setAttribute('aria-selected', String(tab === 'missions'));
+  progressTabRewards.classList.toggle('active', tab === 'rewards');
+  progressTabRewards.setAttribute('aria-selected', String(tab === 'rewards'));
+  progressTabBadges.classList.toggle('active', tab === 'badges');
+  progressTabBadges.setAttribute('aria-selected', String(tab === 'badges'));
+
+  progressPanelMissions.classList.toggle('hidden', tab !== 'missions');
+  progressPanelRewards.classList.toggle('hidden', tab !== 'rewards');
+  progressPanelBadges.classList.toggle('hidden', tab !== 'badges');
+}
+
+function renderHomeProgressSummary(): void {
+  const lvl = getLevelProgress(engine.stats.xp);
+  const nextUnlock = getNextUnlockInfo(engine.stats);
+  const doneMissions = engine.stats.dailyMissions.missions.filter((m) => m.claimed).length;
+  const totalMissions = engine.stats.dailyMissions.missions.length;
+
+  homeLevelBadge.textContent = `LVL ${lvl.level}`;
+  homePilotLabel.textContent = engine.stats.guestNickname
+    ? engine.stats.guestNickname.toUpperCase()
+    : lvl.pilotTitle;
+  homeNextUnlock.textContent = `NEXT: ${nextUnlock.label} • ${doneMissions}/${totalMissions} ▸`;
+  homeXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
+}
+
+function renderProgressModal(): void {
+  const lvl = getLevelProgress(engine.stats.xp);
+  progressLevelPill.textContent = `LVL ${lvl.level}`;
+  progressTitleText.textContent = engine.stats.guestNickname
+    ? `${engine.stats.guestNickname.toUpperCase()} • ${lvl.pilotTitle}`
+    : lvl.pilotTitle;
+  progressXpNumbers.textContent = `${lvl.xpIntoLevel} / ${lvl.xpForNext} XP`;
+  progressXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
+  guestNicknameInput.value = engine.stats.guestNickname;
+  setProgressTab(activeProgressTab);
+
+  // 1. Today's 3 Daily Missions
+  missionsDateLabel.textContent = engine.stats.dailyMissions.date;
+  progressMissionsList.innerHTML = '';
+  for (const m of engine.stats.dailyMissions.missions) {
+    const card = document.createElement('div');
+    card.className = `mission-card${m.claimed ? ' done' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'mission-top';
+    const title = document.createElement('span');
+    title.className = 'mission-title';
+    title.textContent = m.title;
+    const reward = document.createElement('span');
+    reward.className = 'mission-reward';
+    reward.textContent = m.claimed ? `✓ +${m.xpReward} XP` : `+${m.xpReward} XP`;
+    top.append(title, reward);
+
+    const track = document.createElement('div');
+    track.className = 'xp-bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'xp-bar-fill';
+    const ratio = Math.min(1, m.progress / Math.max(1, m.target));
+    fill.style.width = `${Math.round(ratio * 100)}%`;
+    track.appendChild(fill);
+
+    const sub = document.createElement('div');
+    sub.className = 'mission-sub';
+    const progText = document.createElement('span');
+    progText.textContent = `${m.progress} / ${m.target}`;
+    const statusText = document.createElement('span');
+    statusText.textContent = m.claimed ? 'COMPLETED' : 'IN PROGRESS';
+    sub.append(progText, statusText);
+
+    card.append(top, track, sub);
+    progressMissionsList.appendChild(card);
+  }
+
+  // 2. Level-Unlocked Visual Cosmetic Auras
+  progressAurasList.innerHTML = '';
+  for (const aura of COSMETIC_AURAS) {
+    const unlocked = isAuraUnlocked(aura.id, lvl.level);
+    const equipped = engine.stats.selectedAura === aura.id;
+
+    const row = document.createElement('div');
+    row.className = `shop-item${equipped ? ' equipped' : ''}`;
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+
+    const swatch = document.createElement('span');
+    swatch.className = 'shop-swatch';
+    swatch.style.background = aura.accent;
+    swatch.style.boxShadow = `0 0 10px ${aura.accent}`;
+
+    const text = document.createElement('div');
+    text.className = 'shop-item-text';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'shop-item-name';
+    nameEl.textContent = aura.name;
+    const descEl = document.createElement('span');
+    descEl.className = 'shop-item-desc';
+    descEl.textContent = unlocked ? aura.desc : `Unlocks at Level ${aura.unlockLevel} — ${aura.desc}`;
+    text.append(nameEl, descEl);
+    info.append(swatch, text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${equipped ? ' equipped' : unlocked ? '' : ' unaffordable'}`;
+    btn.textContent = equipped ? 'EQUIPPED' : unlocked ? 'EQUIP' : `LVL ${aura.unlockLevel}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      if (unlocked) {
+        if (engine.selectAura(aura.id)) {
+          analytics.trackCosmeticEquipped('aura', aura.id);
+          showProgressToast(`Equipped ${aura.name}`);
+          renderProgressModal();
+        }
+      } else {
+        showProgressToast(`Reach Level ${aura.unlockLevel} to unlock ${aura.name}`, true);
+      }
+    });
+
+    row.append(info, btn);
+    progressAurasList.appendChild(row);
+  }
+
+  // 3. Permanent Achievements
+  progressBadgesList.innerHTML = '';
+  for (const ach of ACHIEVEMENTS) {
+    const unlocked = engine.stats.unlockedAchievements.includes(ach.id);
+    const card = document.createElement('div');
+    card.className = `mission-card${unlocked ? ' done' : ''}`;
+
+    const top = document.createElement('div');
+    top.className = 'mission-top';
+    const title = document.createElement('span');
+    title.className = 'mission-title';
+    title.textContent = `${unlocked ? '🏅 ' : '🔒 '}${ach.name}`;
+    const reward = document.createElement('span');
+    reward.className = 'mission-reward';
+    reward.textContent = unlocked ? 'UNLOCKED' : `+${ach.xpReward} XP`;
+    top.append(title, reward);
+
+    const desc = document.createElement('div');
+    desc.className = 'mission-sub';
+    desc.textContent = ach.desc;
+
+    card.append(top, desc);
+    progressBadgesList.appendChild(card);
   }
 }
 
@@ -667,6 +872,26 @@ function renderAnalyticsDashboard(): void {
     analyticsKpiGrid.appendChild(card);
   }
 
+  // Progression & post-record return metrics (local, zero PII)
+  const lvl = getLevelProgress(engine.stats.xp);
+  const progRows: [string, string][] = [
+    ['Pilot Level / XP', `LVL ${lvl.level} • ${lvl.totalXp} XP`],
+    ['Missions / Badges', `${s.dailyMissionsCompletedTotal} done • ${engine.stats.unlockedAchievements.length}/${ACHIEVEMENTS.length}`],
+    ['Returned After PB', s.returnedAfterRecord ? `YES (${s.sessionsAfterRecord} sess)` : s.runsAfterRecordSameSession > 0 ? 'SAME SESS' : 'NOT YET'],
+    ['Same-Sess Runs > PB', `${s.runsAfterRecordSameSession} runs`],
+  ];
+  analyticsProgressionGrid.innerHTML = '';
+  for (const [k, v] of progRows) {
+    const item = document.createElement('div');
+    item.className = 'analytics-meta-item';
+    const ks = document.createElement('span');
+    ks.textContent = k;
+    const vs = document.createElement('strong');
+    vs.textContent = v;
+    item.append(ks, vs);
+    analyticsProgressionGrid.appendChild(item);
+  }
+
   // Chrono Crystal experiment metrics & R2+ cohort comparison
   const chronoRows: [string, string][] = [
     ['Spawned / Collected', `${s.powerupSpawned} / ${s.powerupCollected} (${pct(s.powerupCollectRate)})`],
@@ -899,6 +1124,7 @@ function syncUI(snap: GameSnapshot): void {
   // Home screen
   titleOverlay.classList.toggle('hidden', snap.phase !== 'title');
   if (snap.phase === 'title') {
+    renderHomeProgressSummary();
     renderActiveOrbSummary();
   }
 
@@ -1027,6 +1253,46 @@ function syncUI(snap: GameSnapshot): void {
     } else {
       shotStripWrap.classList.add('hidden');
     }
+
+    // Alpha 1.2: Clear Run XP + Next Unlock strip (works even below personal best)
+    const lvlInfo = getLevelProgress(snap.xp);
+    const nextUnlock = getNextUnlockInfo(engine.stats);
+    const prog = snap.lastRunProgression;
+    const leveledUp = Boolean(prog?.leveledUp);
+    runProgressStrip.classList.toggle('leveled', leveledUp);
+    if (prog && prog.totalXpGained > 0) {
+      runXpBadge.textContent = leveledUp
+        ? `★ LEVEL UP! LVL ${lvlInfo.level} (+${prog.totalXpGained} XP)`
+        : `LVL ${lvlInfo.level} • +${prog.totalXpGained} XP`;
+    } else {
+      runXpBadge.textContent = `LVL ${lvlInfo.level} • ${lvlInfo.xpIntoLevel}/${lvlInfo.xpForNext} XP`;
+    }
+    runNextUnlock.textContent = `NEXT: ${nextUnlock.label} (${nextUnlock.detail})`;
+    runXpFill.style.width = `${Math.round(lvlInfo.ratio * 100)}%`;
+
+    runProgressChips.innerHTML = '';
+    if (prog) {
+      for (const title of prog.completedMissionTitles) {
+        const chip = document.createElement('span');
+        chip.className = 'progress-chip';
+        chip.textContent = `✓ ${title}`;
+        runProgressChips.appendChild(chip);
+      }
+      for (const name of prog.unlockedAchievementNames) {
+        const chip = document.createElement('span');
+        chip.className = 'progress-chip gold';
+        chip.textContent = `🏅 ${name}`;
+        runProgressChips.appendChild(chip);
+      }
+      for (const auraId of prog.newlyUnlockedAuras) {
+        const auraDef = getCosmeticAuraDef(auraId);
+        const chip = document.createElement('span');
+        chip.className = 'progress-chip gold';
+        chip.textContent = `✨ AURA: ${auraDef.name}`;
+        runProgressChips.appendChild(chip);
+      }
+    }
+    runProgressChips.classList.toggle('hidden', runProgressChips.childElementCount === 0);
   } else {
     shareToast.classList.add('hidden');
   }
@@ -1160,6 +1426,20 @@ engine.onEvent((event) => {
       challengeTargetScore: event.snapshot.challenge?.targetScore,
       challengeOutcome: event.snapshot.challengeOutcome,
     });
+  } else if (event.type === 'newBest' && event.snapshot) {
+    analytics.trackRecordSet(event.snapshot.mode, event.snapshot.score);
+  } else if (event.type === 'progressionUpdated' && event.progression) {
+    analytics.trackProgression({
+      mode: engine.mode,
+      runBaseXp: event.progression.runBaseXp,
+      missionXp: event.progression.missionXp,
+      achievementXp: event.progression.achievementXp,
+      levelBefore: event.progression.levelBefore,
+      levelAfter: event.progression.levelAfter,
+      totalXp: engine.stats.xp,
+      completedMissionIds: event.progression.completedMissionTitles,
+      unlockedAchievementIds: event.progression.unlockedAchievementNames,
+    });
   } else if (event.type === 'pauseChange') {
     sound.setPaused(Boolean(event.paused));
   }
@@ -1236,6 +1516,56 @@ orbPickerBtn.addEventListener('click', (e) => {
   sound.unlock();
   activeShopTab = 'orbs';
   setActiveModal('shop');
+});
+
+progressOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+progressOpenBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  activeProgressTab = 'missions';
+  setActiveModal('progress');
+});
+
+runProgressStrip.addEventListener('pointerdown', (e) => e.stopPropagation());
+runProgressStrip.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  const prog = engine.lastRunProgression;
+  activeProgressTab = prog && prog.newlyUnlockedAuras.length > 0 ? 'rewards' : 'missions';
+  setActiveModal('progress');
+});
+
+progressCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+progressCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveModal('none');
+});
+
+progressOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (e.target === progressOverlay) setActiveModal('none');
+});
+
+progressTabMissions.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setProgressTab('missions');
+});
+progressTabRewards.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setProgressTab('rewards');
+});
+progressTabBadges.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setProgressTab('badges');
+});
+
+guestNicknameSave.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const saved = engine.setGuestNickname(guestNicknameInput.value);
+  guestNicknameInput.value = saved;
+  renderProgressModal();
+  renderHomeProgressSummary();
+  showProgressToast(saved ? `Nickname saved: ${saved}` : 'Nickname cleared (Guest mode)');
 });
 
 shopOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1530,7 +1860,7 @@ challengeBtn.addEventListener('click', async (e) => {
   }
   const token = encodeChallengeToken({
     seed: snap.runSeed,
-    challengerName: 'FRIEND',
+    challengerName: engine.stats.guestNickname || 'FRIEND',
     score: snap.score,
     timeline: engine.runGhostTimeline,
   });
@@ -1593,6 +1923,9 @@ window.addEventListener('keydown', (e) => {
     } else if (e.code === 'Enter' && activeEl === challengeLinkInput) {
       e.preventDefault();
       challengeLoadBtn.click();
+    } else if (e.code === 'Enter' && activeEl === guestNicknameInput) {
+      e.preventDefault();
+      guestNicknameSave.click();
     }
     return;
   }

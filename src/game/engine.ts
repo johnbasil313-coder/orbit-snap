@@ -60,6 +60,15 @@ import {
   upgradeRingForScore,
 } from './math';
 import {
+  ACHIEVEMENTS,
+  applyRunProgression,
+  ensureDailyMissionsForDate,
+  getLevelProgress,
+  getNextUnlockInfo,
+  isAuraUnlocked,
+  sanitizeGuestNickname,
+} from './progression';
+import {
   insertLeaderboardEntry,
   loadStats,
   makeDefaultStats,
@@ -72,6 +81,7 @@ import type {
   AudioThemeId,
   ChallengeData,
   ChronoCrystal,
+  CosmeticAuraId,
   EnergyShard,
   FailReason,
   FloatingText,
@@ -91,6 +101,7 @@ import type {
   Particle,
   PersistentStats,
   Ring,
+  RunProgressionSnapshot,
   Shockwave,
   ShootingStar,
   ShotOutcome,
@@ -106,6 +117,8 @@ export interface EngineOptions {
   rng?: () => number;
   /** Optional dedicated RNG for Endless pickup spawns (never touches seeded course RNG) */
   pickupRng?: () => number;
+  /** Optional date supplier for deterministic daily rollover tests */
+  todayFn?: () => string;
   persist?: boolean;
   /** Enables first-game one-time Endless free recovery (defaults to true in persisted production runs) */
   enableFirstRunRecovery?: boolean;
@@ -151,6 +164,10 @@ export class OrbitSnapEngine {
   public successfulJumps = 0;
   public score = 0;
   public runShards = 0;
+  public runPerfects = 0;
+  public runGrazes = 0;
+  public runMidflightShards = 0;
+  public lastRunProgression: RunProgressionSnapshot | null = null;
   public tier = 0;
   public streak = 0;
   public maxRunStreak = 0;
@@ -212,6 +229,7 @@ export class OrbitSnapEngine {
 
   private hasCustomRng: boolean;
   private customPickupRng?: () => number;
+  private todayFn: () => string;
   private enableFirstRunRecovery: boolean;
   private enableStartInputGuard: boolean;
   private startInputGuardSeconds: number;
@@ -227,6 +245,7 @@ export class OrbitSnapEngine {
   constructor(options: EngineOptions = {}) {
     this.hasCustomRng = typeof options.rng === 'function';
     this.customPickupRng = options.pickupRng;
+    this.todayFn = options.todayFn ?? getTodayDateString;
     this.baseRng = options.rng ?? Math.random;
     this.rng = this.baseRng;
     this.pickupRng = options.pickupRng ?? createSeededRngFromString('orbit-snap-pickup-init');
@@ -234,7 +253,7 @@ export class OrbitSnapEngine {
     this.enableFirstRunRecovery = options.enableFirstRunRecovery ?? this.persist;
     this.enableStartInputGuard = options.enableStartInputGuard ?? this.persist;
     this.startInputGuardSeconds = options.startInputGuardSeconds ?? START_INPUT_GUARD_SECONDS;
-    this.stats = this.persist ? loadStats() : makeDefaultStats();
+    this.stats = this.persist ? loadStats() : makeDefaultStats(this.todayFn());
 
     this.initStars();
     this.resetWorld('title');
@@ -293,6 +312,8 @@ export class OrbitSnapEngine {
     const todayDailyTop = (this.stats.dailyTopByDate[this.stats.dailyDate] ?? []).map((e) => ({
       ...e,
     }));
+    const lvl = getLevelProgress(this.stats.xp);
+    const nextUnlock = getNextUnlockInfo(this.stats);
     return {
       phase: this.phase,
       paused: this.paused,
@@ -301,7 +322,28 @@ export class OrbitSnapEngine {
       runSeed: this.runSeed,
       skin: this.stats.selectedSkin,
       trail: this.stats.selectedTrail,
+      aura: this.stats.selectedAura,
       audioTheme: this.stats.selectedAudioTheme,
+      guestNickname: this.stats.guestNickname,
+      xp: this.stats.xp,
+      level: lvl.level,
+      xpIntoLevel: lvl.xpIntoLevel,
+      xpForNext: lvl.xpForNext,
+      pilotTitle: lvl.pilotTitle,
+      dailyMissions: this.stats.dailyMissions.missions.map((m) => ({ ...m })),
+      unlockedAchievementsCount: this.stats.unlockedAchievements.length,
+      totalAchievementsCount: ACHIEVEMENTS.length,
+      nextUnlockLabel: nextUnlock.label,
+      nextUnlockDetail: nextUnlock.detail,
+      nextUnlockRatio: nextUnlock.progressRatio,
+      lastRunProgression: this.lastRunProgression
+        ? {
+            ...this.lastRunProgression,
+            newlyUnlockedAuras: [...this.lastRunProgression.newlyUnlockedAuras],
+            completedMissionTitles: [...this.lastRunProgression.completedMissionTitles],
+            unlockedAchievementNames: [...this.lastRunProgression.unlockedAchievementNames],
+          }
+        : null,
       shards: this.stats.shards,
       runShards: this.runShards,
       score: this.score,
@@ -455,6 +497,23 @@ export class OrbitSnapEngine {
     return true;
   }
 
+  public selectAura(aura: CosmeticAuraId): boolean {
+    const level = getLevelProgress(this.stats.xp).level;
+    if (!isAuraUnlocked(aura, level)) return false;
+    this.stats.selectedAura = aura;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return true;
+  }
+
+  public setGuestNickname(rawName: string): string {
+    const clean = sanitizeGuestNickname(rawName);
+    this.stats.guestNickname = clean;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return clean;
+  }
+
   public getActivePerks(): SkinPerks {
     // Keep Daily Challenge & Friend Challenges 100% skin-neutral for fair competition
     if (this.mode === 'daily' || this.mode === 'challenge') return BASE_NEUTRAL_PERKS;
@@ -502,14 +561,20 @@ export class OrbitSnapEngine {
   }
 
   public resetWorld(nextPhase: GamePhase): void {
-    // Refresh daily date rollover cleanly while preserving per-date Top 3 history
-    const today = getTodayDateString();
+    // Refresh daily date rollover cleanly while preserving per-date Top 3 history & rolling daily missions
+    const today = this.todayFn();
+    let statsChanged = false;
     if (this.stats.dailyDate !== today) {
       this.stats.dailyDate = today;
       this.stats.dailyBestScore = this.stats.dailyTopByDate[today]?.[0]?.score ?? 0;
       this.stats.dailyBestGhost = [];
-      if (this.persist) saveStats(this.stats);
+      statsChanged = true;
     }
+    if (this.stats.dailyMissions.date !== today) {
+      this.stats.dailyMissions = ensureDailyMissionsForDate(this.stats.dailyMissions, today);
+      statsChanged = true;
+    }
+    if (statsChanged && this.persist) saveStats(this.stats);
 
     // Deterministic seeded PRNG for Daily, Friend Challenge, and shareable Endless runs
     if (this.mode === 'challenge' && this.activeChallenge) {
@@ -544,6 +609,10 @@ export class OrbitSnapEngine {
     this.successfulJumps = 0;
     this.score = 0;
     this.runShards = 0;
+    this.runPerfects = 0;
+    this.runGrazes = 0;
+    this.runMidflightShards = 0;
+    this.lastRunProgression = null;
     this.tier = 0;
     this.streak = 0;
     this.maxRunStreak = 0;
@@ -1154,6 +1223,7 @@ export class OrbitSnapEngine {
   private awardGraze(obstacleId: number, x: number, y: number, label: string): void {
     if (this.orb.grazedIds.has(obstacleId)) return;
     this.orb.grazedIds.add(obstacleId);
+    this.runGrazes += 1;
     this.shotHistory.push('graze');
     const base = 2 + this.getActivePerks().grazePointBonus;
     const bonus = this.feverActive ? base * 2 : base;
@@ -1239,7 +1309,9 @@ export class OrbitSnapEngine {
       if (seg.dist <= this.orb.radius + shard.radius + 5) {
         shard.collected = true;
         this.runShards += 1;
+        this.runMidflightShards += 1;
         this.stats.shards += 1;
+        this.stats.lifetimeShardsCollected += 1;
         if (this.persist) saveStats(this.stats);
         const bonus = (this.feverActive ? 6 : 3) + perks.shardWarpBonus;
         this.addScore(bonus);
@@ -1628,6 +1700,7 @@ export class OrbitSnapEngine {
     this.shotHistory.push(triggerWarp || wasTurbo ? 'turbo' : isPerfect ? 'perfect' : 'snap');
 
     if (isPerfect) {
+      this.runPerfects += 1;
       this.streak += wasTurbo ? 2 : 1;
       this.maxRunStreak = Math.max(this.maxRunStreak, this.streak);
       if (this.mode !== 'challenge') {
@@ -1758,6 +1831,7 @@ export class OrbitSnapEngine {
     if (this.tier > prevTier) {
       this.runShards += 1;
       this.stats.shards += 1;
+      this.stats.lifetimeShardsCollected += 1;
       if (this.persist) saveStats(this.stats);
       for (let i = this.currentRingIndex + 1; i < this.rings.length; i++) {
         const forceSpecial = this.tier === 2 && i === this.currentRingIndex + 1;
@@ -2093,10 +2167,11 @@ export class OrbitSnapEngine {
     }
 
     // Record into persistent local Top 3 (Endless or per-date Daily; strictly isolated from Challenge!)
+    const today = this.todayFn();
     if (this.mode !== 'challenge' && this.score > 0) {
       const entry: LeaderboardEntry = {
         score: this.score,
-        date: this.mode === 'daily' ? this.stats.dailyDate : getTodayDateString(),
+        date: this.mode === 'daily' ? this.stats.dailyDate : today,
         orb: this.stats.selectedSkin,
         round: this.tier + 1,
         bestStreak: this.maxRunStreak,
@@ -2114,6 +2189,34 @@ export class OrbitSnapEngine {
       }
     }
 
+    // Apply persistent XP, Daily Missions (XP-first), Permanent Achievements & Level Cosmetic unlocks
+    const prog = applyRunProgression(
+      this.stats,
+      {
+        mode: this.mode,
+        score: this.score,
+        round: this.tier + 1,
+        successfulJumps: this.successfulJumps,
+        runPerfects: this.runPerfects,
+        maxRunStreak: this.maxRunStreak,
+        runGrazes: this.runGrazes,
+        runMidflightShards: this.runMidflightShards,
+      },
+      today
+    );
+    this.lastRunProgression = {
+      runBaseXp: prog.runBaseXp,
+      missionXp: prog.missionXp,
+      achievementXp: prog.achievementXp,
+      totalXpGained: prog.totalXpGained,
+      levelBefore: prog.levelBefore,
+      levelAfter: prog.levelAfter,
+      leveledUp: prog.leveledUp,
+      newlyUnlockedAuras: prog.newlyUnlockedAuras,
+      completedMissionTitles: prog.completedMissions.map((m) => m.title),
+      unlockedAchievementNames: prog.unlockedAchievements.map((a) => a.name),
+    };
+
     if (this.isNewBest && this.mode !== 'challenge') {
       if (this.mode === 'daily') {
         this.stats.dailyBestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
@@ -2122,8 +2225,23 @@ export class OrbitSnapEngine {
       }
     }
     if (this.persist) saveStats(this.stats);
-    this.emit({ type: 'crash', score: this.score, failReason: reason, snapshot: this.getSnapshot() });
-    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+
+    const endSnapshot = this.getSnapshot();
+    if (
+      prog.totalXpGained > 0 ||
+      prog.completedMissions.length > 0 ||
+      prog.unlockedAchievements.length > 0
+    ) {
+      this.emit({
+        type: 'progressionUpdated',
+        progression: this.lastRunProgression,
+        completedMissionIds: prog.completedMissions.map((m) => m.id),
+        unlockedAchievementIds: prog.unlockedAchievements.map((a) => a.id),
+        snapshot: endSnapshot,
+      });
+    }
+    this.emit({ type: 'crash', score: this.score, failReason: reason, snapshot: endSnapshot });
+    this.emit({ type: 'stateChange', snapshot: endSnapshot });
   }
 
   /** Interpolates the persisted Best-Run Ghost position at the current run elapsed time */

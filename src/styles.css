@@ -1588,6 +1588,299 @@ body {
   color: #ff9eb5;
 }
 
+/* Alpha 1.2: Compact Home & Game Over Progression Strips + Pilot Modal */
+.progress-summary-btn {
+  width: 100%;
+  padding: 8px 12px 9px;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 242, 255, 0.24);
+  background: rgba(11, 17, 40, 0.78);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: transform 0.12s ease, border-color 0.18s ease;
+}
+
+.progress-summary-btn:active {
+  transform: scale(0.98);
+}
+
+.progress-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.progress-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.level-chip {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 242, 255, 0.16);
+  border: 1px solid rgba(56, 242, 255, 0.5);
+  color: var(--cyan);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.pilot-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #eef6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.next-unlock-text {
+  font-size: 10px;
+  font-weight: 700;
+  color: #9bb8dd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+.xp-bar-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.xp-bar-track.large {
+  height: 7px;
+}
+
+.xp-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--cyan), var(--magenta));
+  transition: width 0.25s ease;
+}
+
+.run-progress-strip {
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 8px 11px 9px;
+  border-radius: 13px;
+  border: 1px solid rgba(56, 242, 255, 0.24);
+  background: rgba(56, 242, 255, 0.06);
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.run-progress-strip.leveled {
+  border-color: rgba(255, 225, 86, 0.55);
+  background: rgba(255, 225, 86, 0.1);
+}
+
+.run-progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.run-xp-badge {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.run-progress-strip.leveled .run-xp-badge {
+  color: var(--gold);
+}
+
+.run-next-unlock {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+.run-progress-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.progress-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(45, 255, 155, 0.14);
+  border: 1px solid rgba(45, 255, 155, 0.42);
+  color: #8bffc7;
+}
+
+.progress-chip.gold {
+  background: rgba(255, 225, 86, 0.16);
+  border-color: rgba(255, 225, 86, 0.5);
+  color: var(--gold);
+}
+
+.progress-hero-box {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(120, 210, 255, 0.16);
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.progress-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.progress-hero-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #ffffff;
+}
+
+.progress-hero-xp {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--cyan);
+}
+
+.nickname-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.nickname-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 210, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.nickname-input:focus {
+  outline: none;
+  border-color: var(--cyan);
+}
+
+.nickname-note {
+  margin: 0;
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.mission-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.mission-header-row .shop-section-title {
+  margin: 0;
+}
+
+.missions-date-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.mission-card {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mission-card.done {
+  border-color: rgba(45, 255, 155, 0.45);
+  background: rgba(45, 255, 155, 0.07);
+}
+
+.mission-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mission-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f0f6ff;
+}
+
+.mission-reward {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+}
+
+.mission-card.done .mission-reward {
+  color: #6cffb3;
+}
+
+.mission-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
 /* Responsive compact mobile adjustments (320x568, 360x640, 375x667) — zero overlaps */
 @media (max-height: 700px) {
   .overlay {
@@ -1602,13 +1895,17 @@ body {
     font-size: 11.5px;
   }
   .home-dock {
-    gap: 7px;
+    gap: 6px;
+  }
+  .progress-summary-btn {
+    padding: 6px 10px 7px;
+    gap: 4px;
   }
   .orb-summary-btn {
-    padding: 7px 11px;
+    padding: 6px 11px;
   }
   .home-play-btn {
-    padding: 12px 16px;
+    padding: 11px 16px;
     font-size: 14.5px;
   }
   .home-sub-btn {
@@ -1616,17 +1913,21 @@ body {
     font-size: 10px;
   }
   .gameover-card {
-    padding: 15px 15px 12px;
+    padding: 13px 14px 11px;
   }
   .final-score {
-    font-size: 48px;
+    font-size: 44px;
   }
   .stats-grid {
-    margin-bottom: 8px;
+    margin-bottom: 7px;
   }
   .shot-strip-wrap {
-    margin-bottom: 9px;
-    padding: 7px 9px;
+    margin-bottom: 7px;
+    padding: 6px 9px;
+  }
+  .run-progress-strip {
+    margin-bottom: 8px;
+    padding: 6px 10px 7px;
   }
 }
 

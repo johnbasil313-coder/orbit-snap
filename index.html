@@ -190,6 +190,24 @@
         </div>
 
         <div class="home-dock">
+          <button
+            id="progress-open-btn"
+            class="progress-summary-btn"
+            type="button"
+            aria-label="Open pilot level, daily missions and rewards"
+          >
+            <div class="progress-summary-top">
+              <div class="progress-summary-left">
+                <span id="home-level-badge" class="level-chip">LVL 1</span>
+                <span id="home-pilot-label" class="pilot-label">CADET</span>
+              </div>
+              <span id="home-next-unlock" class="next-unlock-text">NEXT: STARDUST RING</span>
+            </div>
+            <div class="xp-bar-track" aria-hidden="true">
+              <div id="home-xp-fill" class="xp-bar-fill" style="width: 0%"></div>
+            </div>
+          </button>
+
           <button id="orb-picker-btn" class="orb-summary-btn" type="button" aria-label="Inspect and choose orb">
             <span class="orb-summary-left">
               <span id="active-orb-dot" class="skin-dot"></span>
@@ -286,6 +304,22 @@
             </div>
             <div id="shot-strip" class="shot-strip"></div>
           </div>
+
+          <button
+            id="run-progress-strip"
+            class="run-progress-strip"
+            type="button"
+            aria-label="View run XP and next unlock"
+          >
+            <div class="run-progress-top">
+              <span id="run-xp-badge" class="run-xp-badge">LVL 1 • +0 XP</span>
+              <span id="run-next-unlock" class="run-next-unlock">NEXT: STARDUST RING</span>
+            </div>
+            <div class="xp-bar-track" aria-hidden="true">
+              <div id="run-xp-fill" class="xp-bar-fill" style="width: 0%"></div>
+            </div>
+            <div id="run-progress-chips" class="run-progress-chips hidden"></div>
+          </button>
 
           <div class="card-actions">
             <button id="retry-btn" class="primary-btn" type="button">
@@ -498,6 +532,11 @@
             <div id="analytics-kpi-grid" class="analytics-kpi-grid"></div>
 
             <div class="shop-section">
+              <h3 class="shop-section-title">PROGRESSION &amp; POST-RECORD RETURNS</h3>
+              <div id="analytics-progression-grid" class="analytics-meta-grid"></div>
+            </div>
+
+            <div class="shop-section">
               <h3 class="shop-section-title">CHRONO CRYSTAL EXPERIMENT (ENDLESS R2+)</h3>
               <div id="analytics-chrono-grid" class="analytics-meta-grid"></div>
             </div>
@@ -522,6 +561,87 @@
             <button id="analytics-export-json" class="secondary-btn compact-btn" type="button">COPY JSON</button>
             <button id="analytics-export-csv" class="secondary-btn compact-btn" type="button">COPY CSV</button>
             <button id="analytics-reset-btn" class="secondary-btn compact-btn danger-btn" type="button">RESET</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pilot Progression, Daily Missions, Level Auras & Permanent Achievements Modal -->
+      <section
+        id="progress-overlay"
+        class="overlay shop-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pilot Progress, Missions and Rewards"
+      >
+        <div class="shop-modal progress-modal">
+          <div class="shop-header">
+            <div class="shop-title-wrap">
+              <h2 class="shop-title">PILOT PROGRESS</h2>
+              <span id="progress-level-pill" class="level-chip">LVL 1</span>
+            </div>
+            <button id="progress-close-btn" class="icon-btn shop-close-btn" type="button" aria-label="Close progress">
+              ✕
+            </button>
+          </div>
+
+          <div class="progress-hero-box">
+            <div class="progress-hero-row">
+              <span id="progress-title-text" class="progress-hero-title">CADET</span>
+              <span id="progress-xp-numbers" class="progress-hero-xp">0 / 80 XP</span>
+            </div>
+            <div class="xp-bar-track large" aria-hidden="true">
+              <div id="progress-xp-fill" class="xp-bar-fill" style="width: 0%"></div>
+            </div>
+            <div class="nickname-row">
+              <input
+                id="guest-nickname-input"
+                class="nickname-input"
+                type="text"
+                maxlength="14"
+                placeholder="Optional local nickname (e.g. Ace)"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Optional local guest nickname"
+              />
+              <button id="guest-nickname-save" class="shop-action-btn equipped" type="button">
+                SAVE
+              </button>
+            </div>
+            <p class="nickname-note">Saved locally only • Never sent to analytics • Shown on Friend Challenges</p>
+          </div>
+
+          <div class="modal-tabs" role="tablist" aria-label="Progress categories">
+            <button id="progress-tab-missions" class="modal-tab active" type="button" role="tab" aria-selected="true">
+              MISSIONS
+            </button>
+            <button id="progress-tab-rewards" class="modal-tab" type="button" role="tab" aria-selected="false">
+              AURAS
+            </button>
+            <button id="progress-tab-badges" class="modal-tab" type="button" role="tab" aria-selected="false">
+              BADGES
+            </button>
+          </div>
+
+          <p id="progress-toast" class="shop-toast hidden"></p>
+
+          <div class="shop-scroll">
+            <div id="progress-panel-missions" class="shop-section">
+              <div class="mission-header-row">
+                <h3 class="shop-section-title">TODAY'S 3 DAILY MISSIONS</h3>
+                <span id="missions-date-label" class="missions-date-label"></span>
+              </div>
+              <div id="progress-missions-list" class="shop-list"></div>
+            </div>
+
+            <div id="progress-panel-rewards" class="shop-section hidden">
+              <h3 class="shop-section-title">LEVEL-UNLOCKED ORB AURAS (VISUAL ONLY)</h3>
+              <div id="progress-auras-list" class="shop-list"></div>
+            </div>
+
+            <div id="progress-panel-badges" class="shop-section hidden">
+              <h3 class="shop-section-title">PERMANENT ACHIEVEMENTS</h3>
+              <div id="progress-badges-list" class="shop-list"></div>
+            </div>
           </div>
         </div>
       </section>

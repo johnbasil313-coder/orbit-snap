@@ -24,7 +24,14 @@ export type AnalyticsEventName =
   | 'powerup_spawned'
   | 'powerup_collected'
   | 'death_after_powerup'
-  | 'powerup_survived_three';
+  | 'powerup_survived_three'
+  | 'xp_earned'
+  | 'level_up'
+  | 'daily_mission_completed'
+  | 'achievement_unlocked'
+  | 'cosmetic_equipped'
+  | 'record_set'
+  | 'session_after_record';
 
 export interface AnalyticsEventRecord {
   name: AnalyticsEventName;
@@ -100,6 +107,14 @@ export interface AnalyticsStore {
   /** Fair cohort comparison: Endless runs reaching Round 2+ with vs without Chrono Crystal */
   r2PlusWithPickup: CohortComparisonBucket;
   r2PlusWithoutPickup: CohortComparisonBucket;
+  /** Alpha 1.2 anonymized progression & post-record retention (zero PII, no fabricated data) */
+  xpEarnedTotal: number;
+  highestLevel: number;
+  dailyMissionsCompletedTotal: number;
+  achievementsUnlockedTotal: number;
+  recordSetSessionIndex: number | null;
+  sessionsAfterRecord: number;
+  runsAfterRecordSameSession: number;
   failReasons: FailureBreakdown;
   recentEvents: AnalyticsEventRecord[];
 }
@@ -156,6 +171,13 @@ export interface AnalyticsSummary {
   powerupThreeJumpSurvivalRate: number;
   r2PlusWithPickup: CohortSummary;
   r2PlusWithoutPickup: CohortSummary;
+  xpEarnedTotal: number;
+  highestLevel: number;
+  dailyMissionsCompletedTotal: number;
+  achievementsUnlockedTotal: number;
+  sessionsAfterRecord: number;
+  returnedAfterRecord: boolean;
+  runsAfterRecordSameSession: number;
   failReasons: FailureBreakdown;
   recentEventCount: number;
 }
@@ -224,6 +246,13 @@ function makeDefaultStore(today = getTodayDateString()): AnalyticsStore {
     powerupDeathsWithinThree: 0,
     r2PlusWithPickup: emptyCohort(),
     r2PlusWithoutPickup: emptyCohort(),
+    xpEarnedTotal: 0,
+    highestLevel: 1,
+    dailyMissionsCompletedTotal: 0,
+    achievementsUnlockedTotal: 0,
+    recordSetSessionIndex: null,
+    sessionsAfterRecord: 0,
+    runsAfterRecordSameSession: 0,
     failReasons: emptyFailures(),
     recentEvents: [],
   };
@@ -331,6 +360,18 @@ function sanitizeStore(
     powerupDeathsWithinThree: Math.floor(num(raw.powerupDeathsWithinThree)),
     r2PlusWithPickup: sanitizeCohort(raw.r2PlusWithPickup),
     r2PlusWithoutPickup: sanitizeCohort(raw.r2PlusWithoutPickup),
+    xpEarnedTotal: Math.floor(num(raw.xpEarnedTotal)),
+    highestLevel: Math.max(1, Math.floor(num(raw.highestLevel, 1))),
+    dailyMissionsCompletedTotal: Math.floor(num(raw.dailyMissionsCompletedTotal)),
+    achievementsUnlockedTotal: Math.floor(num(raw.achievementsUnlockedTotal)),
+    recordSetSessionIndex:
+      typeof raw.recordSetSessionIndex === 'number' &&
+      Number.isFinite(raw.recordSetSessionIndex) &&
+      raw.recordSetSessionIndex >= 1
+        ? Math.floor(raw.recordSetSessionIndex)
+        : null,
+    sessionsAfterRecord: Math.floor(num(raw.sessionsAfterRecord)),
+    runsAfterRecordSameSession: Math.floor(num(raw.runsAfterRecordSameSession)),
     failReasons,
     recentEvents,
   };
@@ -404,6 +445,16 @@ export class GameplayAnalytics {
     this.currentSessionAccumSec = 0;
     this.runsInCurrentSession = 0;
     this.recordEvent('session_start', { activeDays: this.store.activeDates.length });
+    if (
+      this.store.recordSetSessionIndex !== null &&
+      this.store.sessionsCount > this.store.recordSetSessionIndex
+    ) {
+      this.store.sessionsAfterRecord += 1;
+      this.recordEvent('session_after_record', {
+        sessionNumber: this.store.sessionsCount,
+        sessionsSinceRecord: this.store.sessionsCount - this.store.recordSetSessionIndex,
+      });
+    }
     this.save();
   }
 
@@ -463,6 +514,12 @@ export class GameplayAnalytics {
     if (this.runsInCurrentSession === 2) {
       this.store.secondGameSessions += 1;
       this.recordEvent('second_game_started', { mode, isRetry, totalRuns: this.store.totalRuns });
+    }
+    if (
+      this.store.recordSetSessionIndex !== null &&
+      this.store.recordSetSessionIndex === this.store.sessionsCount
+    ) {
+      this.store.runsAfterRecordSameSession += 1;
     }
     this.save();
   }
@@ -697,6 +754,65 @@ export class GameplayAnalytics {
     this.save();
   }
 
+  public trackRecordSet(mode: GameMode, score: number): void {
+    if (!this.store.enabled || mode === 'challenge') return;
+    if (this.store.recordSetSessionIndex === null || this.store.sessionsCount > this.store.recordSetSessionIndex) {
+      this.store.recordSetSessionIndex = Math.max(1, this.store.sessionsCount);
+    }
+    this.recordEvent('record_set', { mode, score, sessionNumber: Math.max(1, this.store.sessionsCount) });
+    this.save();
+  }
+
+  public trackProgression(params: {
+    mode: GameMode;
+    runBaseXp: number;
+    missionXp: number;
+    achievementXp: number;
+    levelBefore: number;
+    levelAfter: number;
+    totalXp: number;
+    completedMissionIds: string[];
+    unlockedAchievementIds: string[];
+  }): void {
+    if (!this.store.enabled) return;
+    const totalAdded = Math.max(0, params.runBaseXp + params.missionXp + params.achievementXp);
+    if (totalAdded > 0) {
+      this.store.xpEarnedTotal += totalAdded;
+      this.recordEvent('xp_earned', {
+        amount: totalAdded,
+        runXp: params.runBaseXp,
+        missionXp: params.missionXp,
+        achievementXp: params.achievementXp,
+        level: params.levelAfter,
+        mode: params.mode,
+      });
+    }
+    if (params.levelAfter > this.store.highestLevel) {
+      this.store.highestLevel = params.levelAfter;
+    }
+    if (params.levelAfter > params.levelBefore) {
+      this.recordEvent('level_up', {
+        newLevel: params.levelAfter,
+        totalXp: params.totalXp,
+      });
+    }
+    for (const missionId of params.completedMissionIds) {
+      this.store.dailyMissionsCompletedTotal += 1;
+      this.recordEvent('daily_mission_completed', { missionId });
+    }
+    for (const achievementId of params.unlockedAchievementIds) {
+      this.store.achievementsUnlockedTotal += 1;
+      this.recordEvent('achievement_unlocked', { achievementId });
+    }
+    this.save();
+  }
+
+  public trackCosmeticEquipped(kind: 'aura' | 'trail' | 'audio' | 'orb', id: string): void {
+    if (!this.store.enabled) return;
+    this.recordEvent('cosmetic_equipped', { kind, id });
+    this.save();
+  }
+
   public getSummary(): AnalyticsSummary {
     const today = this.todayFn();
     const totalActiveSeconds = this.getCurrentActiveSeconds();
@@ -771,6 +887,13 @@ export class GameplayAnalytics {
         resolvedPickups > 0 ? this.store.powerupSurvivedThree / resolvedPickups : 0,
       r2PlusWithPickup: summarizeCohort(this.store.r2PlusWithPickup),
       r2PlusWithoutPickup: summarizeCohort(this.store.r2PlusWithoutPickup),
+      xpEarnedTotal: this.store.xpEarnedTotal,
+      highestLevel: this.store.highestLevel,
+      dailyMissionsCompletedTotal: this.store.dailyMissionsCompletedTotal,
+      achievementsUnlockedTotal: this.store.achievementsUnlockedTotal,
+      sessionsAfterRecord: this.store.sessionsAfterRecord,
+      returnedAfterRecord: this.store.sessionsAfterRecord > 0,
+      runsAfterRecordSameSession: this.store.runsAfterRecordSameSession,
       failReasons: { ...this.store.failReasons },
       recentEventCount: this.store.recentEvents.length,
     };
@@ -835,6 +958,13 @@ export class GameplayAnalytics {
       ['r2plus_with_pickup_avg_score', s.r2PlusWithPickup.avgScore.toFixed(2)],
       ['r2plus_without_pickup_runs', s.r2PlusWithoutPickup.runs],
       ['r2plus_without_pickup_avg_score', s.r2PlusWithoutPickup.avgScore.toFixed(2)],
+      ['xp_earned_total', s.xpEarnedTotal],
+      ['highest_level', s.highestLevel],
+      ['daily_missions_completed', s.dailyMissionsCompletedTotal],
+      ['achievements_unlocked', s.achievementsUnlockedTotal],
+      ['sessions_after_record', s.sessionsAfterRecord],
+      ['returned_after_record', s.returnedAfterRecord],
+      ['runs_after_record_same_session', s.runsAfterRecordSameSession],
       ['fail_too_early', s.failReasons.too_early],
       ['fail_too_late', s.failReasons.too_late],
       ['fail_missed', s.failReasons.missed],

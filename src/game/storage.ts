@@ -1,6 +1,16 @@
 import { getTodayDateString } from './constants';
+import {
+  VALID_ACHIEVEMENT_IDS,
+  VALID_AURAS,
+  ensureDailyMissionsForDate,
+  generateDailyMissionsForDate,
+  getLevelProgress,
+  isAuraUnlocked,
+  sanitizeGuestNickname,
+} from './progression';
 import type {
   AudioThemeId,
+  CosmeticAuraId,
   GhostPoint,
   LeaderboardEntry,
   OrbSkinId,
@@ -18,11 +28,11 @@ const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_TOP_ENTRIES = 3;
 const MAX_DAILY_DATES_STORED = 60;
 
-export function makeDefaultStats(): PersistentStats {
+export function makeDefaultStats(today = getTodayDateString()): PersistentStats {
   return {
     bestScore: 0,
     dailyBestScore: 0,
-    dailyDate: getTodayDateString(),
+    dailyDate: today,
     bestStreak: 0,
     totalRuns: 0,
     totalPerfects: 0,
@@ -36,6 +46,12 @@ export function makeDefaultStats(): PersistentStats {
     selectedTrail: 'ribbon',
     ownedAudioThemes: ['synthwave'],
     selectedAudioTheme: 'synthwave',
+    guestNickname: '',
+    xp: 0,
+    selectedAura: 'none',
+    unlockedAchievements: [],
+    lifetimeShardsCollected: 0,
+    dailyMissions: generateDailyMissionsForDate(today),
     muted: false,
     musicMuted: false,
     pbCuesAudioHaptics: true,
@@ -174,9 +190,10 @@ export function pruneDailyTopMap(
 
 export function sanitizeStats(
   parsed: Partial<PersistentStats>,
-  preserveMuteFlags: boolean
+  preserveMuteFlags: boolean,
+  todayOverride?: string
 ): PersistentStats {
-  const today = getTodayDateString();
+  const today = todayOverride && DATE_REGEX.test(todayOverride) ? todayOverride : getTodayDateString();
   const parsedDate =
     typeof parsed.dailyDate === 'string' && DATE_REGEX.test(parsed.dailyDate)
       ? parsed.dailyDate
@@ -242,6 +259,36 @@ export function sanitizeStats(
     }
   }
 
+  const shards =
+    typeof parsed.shards === 'number' && parsed.shards >= 0 ? Math.floor(parsed.shards) : 0;
+  const xp =
+    typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) && parsed.xp >= 0
+      ? Math.floor(parsed.xp)
+      : 0;
+  const currentLevel = getLevelProgress(xp).level;
+  const selectedAura: CosmeticAuraId =
+    parsed.selectedAura &&
+    VALID_AURAS.has(parsed.selectedAura) &&
+    isAuraUnlocked(parsed.selectedAura, currentLevel)
+      ? parsed.selectedAura
+      : 'none';
+  const unlockedAchievements = Array.isArray(parsed.unlockedAchievements)
+    ? Array.from(
+        new Set(
+          parsed.unlockedAchievements.filter(
+            (id): id is string => typeof id === 'string' && VALID_ACHIEVEMENT_IDS.has(id)
+          )
+        )
+      )
+    : [];
+  const lifetimeShardsCollected =
+    typeof parsed.lifetimeShardsCollected === 'number' &&
+    Number.isFinite(parsed.lifetimeShardsCollected) &&
+    parsed.lifetimeShardsCollected >= 0
+      ? Math.max(shards, Math.floor(parsed.lifetimeShardsCollected))
+      : shards;
+  const dailyMissions = ensureDailyMissionsForDate(parsed.dailyMissions, today);
+
   return {
     bestScore: Math.max(bestScore, topEndless[0]?.score ?? 0),
     dailyBestScore: Math.max(dailyBestScore, dailyTopByDate[today]?.[0]?.score ?? 0),
@@ -258,7 +305,7 @@ export function sanitizeStats(
       typeof parsed.totalPerfects === 'number' && parsed.totalPerfects >= 0
         ? Math.floor(parsed.totalPerfects)
         : 0,
-    shards: typeof parsed.shards === 'number' && parsed.shards >= 0 ? Math.floor(parsed.shards) : 0,
+    shards,
     bestGhost: sanitizeGhostTimeline(parsed.bestGhost),
     dailyBestGhost: sameDay ? sanitizeGhostTimeline(parsed.dailyBestGhost) : [],
     topEndless,
@@ -268,6 +315,12 @@ export function sanitizeStats(
     selectedTrail,
     ownedAudioThemes,
     selectedAudioTheme,
+    guestNickname: sanitizeGuestNickname(parsed.guestNickname),
+    xp,
+    selectedAura,
+    unlockedAchievements,
+    lifetimeShardsCollected,
+    dailyMissions,
     muted: preserveMuteFlags && typeof parsed.muted === 'boolean' ? parsed.muted : false,
     musicMuted:
       preserveMuteFlags && typeof parsed.musicMuted === 'boolean' ? parsed.musicMuted : false,

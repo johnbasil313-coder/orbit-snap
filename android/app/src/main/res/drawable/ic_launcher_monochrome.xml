@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Android 13+ monochrome themed icon silhouette (strictly inside 66dp safe zone) -->
+
+    <!-- Origin orbit ring (clean break at escape point) -->
+    <path
+        android:pathData="M53.5,59.5 A16,16 0 1,1 45,52.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Slingshot escape tail -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M37,54.2 Q47,53.8 57.5,47.8 L60.2,51.2 Q48.5,57.8 36,56.5 Z" />
+
+    <!-- Hero escaping orb -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M53.5,49 A6,6 0 1,0 65.5,49 A6,6 0 1,0 53.5,49 Z" />
+
+    <!-- Destination target ring + bullseye core -->
+    <path
+        android:pathData="M71,24.5 A11.5,11.5 0 1,0 71,47.5 A11.5,11.5 0 1,0 71,24.5 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M68.2,36 A2.8,2.8 0 1,0 73.8,36 A2.8,2.8 0 1,0 68.2,36 Z" />
+</vector>
