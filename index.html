@@ -12,7 +12,7 @@
     <meta name="apple-mobile-web-app-title" content="Orbit Snap" />
     <meta
       name="description"
-      content="Orbit Snap — Tap to slingshot between glowing neon orbits. Chase Perfect Snaps, build Fever combos, and beat your record."
+      content="Orbit Snap — Tap to slingshot between glowing neon orbits. Chase Perfect Snaps, build Fever combos, and challenge friends with ghost runs."
     />
     <meta property="og:title" content="Orbit Snap — One-Tap Neon Arcade" />
     <meta
@@ -50,6 +50,34 @@
           </div>
 
           <div class="hud-right">
+            <button
+              id="analytics-btn"
+              class="icon-btn"
+              type="button"
+              aria-label="Gameplay analytics dashboard"
+              title="Analytics Dashboard"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 20V10" stroke-linecap="round" />
+                <path d="M10 20V4" stroke-linecap="round" />
+                <path d="M16 20v-7" stroke-linecap="round" />
+                <path d="M21 20H3" stroke-linecap="round" />
+              </svg>
+            </button>
+
+            <button
+              id="pause-btn"
+              class="icon-btn hidden"
+              type="button"
+              aria-label="Pause game"
+              title="Pause"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="9" y1="6" x2="9" y2="18" stroke-linecap="round" />
+                <line x1="15" y1="6" x2="15" y2="18" stroke-linecap="round" />
+              </svg>
+            </button>
+
             <button
               id="music-btn"
               class="icon-btn"
@@ -105,13 +133,20 @@
           </div>
         </div>
 
+        <div id="hud-challenge-pill" class="challenge-hud-pill hidden" aria-live="off">
+          VS RIVAL • TARGET 0
+        </div>
         <div id="hud-score" class="hud-score hidden">0</div>
         <div id="hud-pace-pill" class="pace-pill hidden" aria-live="off">+0.0s AHEAD</div>
-        <div id="aim-hint" class="aim-hint hidden">TAP WHEN AIMED ↑</div>
-        <div id="tier-banner" class="tier-banner hidden">TIER 2 • MOVING ORBITS</div>
+        <div id="aim-hint" class="aim-hint hidden">WAIT FOR GREEN...</div>
+        <div id="recovery-badge" class="recovery-badge hidden">FREE SAVE READY</div>
+        <div id="tier-banner" class="tier-banner hidden">ROUND 2 • MOVING ORBITS</div>
       </header>
 
-      <!-- Title Overlay (transparent over live orbiting ring) -->
+      <!-- Global non-blocking notification toast -->
+      <div id="global-toast" class="global-toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Title Overlay (clean, overlap-free layout across all mobile screens) -->
       <section id="title-overlay" class="overlay title-overlay" aria-label="Title screen">
         <div class="title-block">
           <p class="eyebrow">ONE-TAP NEON ARCADE</p>
@@ -119,7 +154,7 @@
             <span>ORBIT</span>
             <span class="accent">SNAP</span>
           </h1>
-          <p class="subtitle">Launch at the right moment. Every 10 points unlocks a new <strong>ROUND</strong>.</p>
+          <p class="subtitle">Tap in the green arc. Every 10 pts unlocks a new <strong>ROUND</strong>.</p>
           <div class="title-controls-row">
             <div class="mode-switch" role="tablist" aria-label="Game mode">
               <button id="mode-endless-btn" class="mode-btn active" type="button" role="tab" aria-selected="true">
@@ -137,6 +172,12 @@
           <div id="title-best-badge" class="title-best hidden">
             <span id="title-best-label">BEST SCORE</span> <strong id="title-best-value">0</strong>
           </div>
+          <div id="title-challenge-banner" class="title-challenge-banner hidden">
+            <span id="title-challenge-text">⚔️ CHALLENGE VS RIVAL • BEAT 0</span>
+            <button id="title-challenge-exit" class="chip-close-btn" type="button" aria-label="Cancel challenge">
+              ✕
+            </button>
+          </div>
         </div>
 
         <div class="title-footer">
@@ -144,7 +185,23 @@
           <p id="skin-hint" class="skin-hint hidden"></p>
           <div class="tap-cta">
             <span class="pulse-dot" aria-hidden="true"></span>
-            <span>TAP ANYWHERE TO PLAY</span>
+            <span id="tap-cta-label">TAP ANYWHERE TO PLAY</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause / Background Resume Overlay -->
+      <section id="pause-overlay" class="overlay pause-overlay hidden" role="dialog" aria-modal="true" aria-label="Paused">
+        <div class="pause-card">
+          <p class="pause-eyebrow">GAME PAUSED</p>
+          <h2 class="pause-title">READY TO ORBIT?</h2>
+          <p class="pause-sub">Your run &amp; orbit timer are safely frozen.</p>
+          <div class="card-actions">
+            <button id="resume-btn" class="primary-btn" type="button">TAP TO RESUME</button>
+            <div class="secondary-row">
+              <button id="pause-restart-btn" class="secondary-btn" type="button">RESTART</button>
+              <button id="pause-menu-btn" class="secondary-btn" type="button">MAIN MENU</button>
+            </div>
           </div>
         </div>
       </section>
@@ -153,6 +210,12 @@
       <section id="gameover-overlay" class="overlay gameover-overlay hidden" aria-label="Game over">
         <div class="gameover-card">
           <p id="fail-reason" class="fail-reason">LOST IN SPACE</p>
+          <p id="fail-tip" class="fail-tip hidden"></p>
+
+          <div id="challenge-result-banner" class="challenge-result-banner hidden">
+            <span id="challenge-result-title">🏆 VICTORY!</span>
+            <span id="challenge-result-scores">YOU 0 vs RIVAL 0</span>
+          </div>
 
           <div class="score-hero">
             <div class="score-label">SCORE</div>
@@ -167,7 +230,7 @@
 
           <div class="stats-grid">
             <div class="stat-box">
-              <span class="stat-label">BEST</span>
+              <span class="stat-label" id="final-best-label">BEST</span>
               <span id="final-best" class="stat-value">0</span>
             </div>
             <div class="stat-box">
@@ -192,6 +255,9 @@
           <div class="card-actions">
             <button id="retry-btn" class="primary-btn" type="button">
               TAP TO RETRY
+            </button>
+            <button id="challenge-btn" class="challenge-cta-btn hidden" type="button">
+              ⚔️ CHALLENGE FRIEND WITH GHOST
             </button>
             <div class="secondary-row">
               <button id="share-btn" class="secondary-btn" type="button">
@@ -245,6 +311,56 @@
           <p class="shop-footnote">
             Earn <strong>◆ Shards</strong> mid-flight &amp; on every Round-Up. Perk skins unlock by score &amp; streak milestones.
           </p>
+        </div>
+      </section>
+
+      <!-- Privacy-First Gameplay Analytics Dashboard Modal -->
+      <section
+        id="analytics-overlay"
+        class="overlay shop-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Gameplay Analytics Dashboard"
+      >
+        <div class="shop-modal analytics-modal">
+          <div class="shop-header">
+            <div class="shop-title-wrap">
+              <h2 class="shop-title">ANALYTICS</h2>
+              <span class="privacy-chip">LOCAL • ZERO PII</span>
+            </div>
+            <button id="analytics-close-btn" class="icon-btn shop-close-btn" type="button" aria-label="Close analytics">
+              ✕
+            </button>
+          </div>
+
+          <div class="analytics-toggle-row">
+            <span class="analytics-toggle-label">Record local gameplay telemetry</span>
+            <button id="analytics-opt-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
+              ENABLED
+            </button>
+          </div>
+
+          <p id="analytics-toast" class="shop-toast hidden"></p>
+
+          <div class="shop-scroll">
+            <div id="analytics-kpi-grid" class="analytics-kpi-grid"></div>
+
+            <div class="shop-section">
+              <h3 class="shop-section-title">FAILURE REASONS</h3>
+              <div id="analytics-fail-bars" class="analytics-fail-bars"></div>
+            </div>
+
+            <div class="shop-section">
+              <h3 class="shop-section-title">RETENTION &amp; PERFORMANCE</h3>
+              <div id="analytics-meta-row" class="analytics-meta-grid"></div>
+            </div>
+          </div>
+
+          <div class="analytics-actions">
+            <button id="analytics-export-json" class="secondary-btn compact-btn" type="button">COPY JSON</button>
+            <button id="analytics-export-csv" class="secondary-btn compact-btn" type="button">COPY CSV</button>
+            <button id="analytics-reset-btn" class="secondary-btn compact-btn danger-btn" type="button">RESET</button>
+          </div>
         </div>
       </section>
     </div>

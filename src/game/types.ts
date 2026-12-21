@@ -1,6 +1,6 @@
 export type GamePhase = 'title' | 'playing' | 'gameover';
 
-export type GameMode = 'endless' | 'daily';
+export type GameMode = 'endless' | 'daily' | 'challenge';
 
 export type OrbMode = 'orbit' | 'flying';
 
@@ -12,11 +12,40 @@ export type TrailStyleId = 'ribbon' | 'lightning' | 'starburst' | 'matrix';
 
 export type AudioThemeId = 'synthwave' | 'chiptune' | 'deepspace';
 
-export type FailReason = 'missed' | 'blocker' | 'decay' | 'laser' | 'gravity';
+export type FailReason =
+  | 'missed'
+  | 'too_early'
+  | 'too_late'
+  | 'blocker'
+  | 'decay'
+  | 'laser'
+  | 'gravity';
+
+export type LaunchTimingFeedback = 'on_target' | 'too_early' | 'too_late' | 'off_axis';
 
 export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold' | 'prism';
 
 export type ShotOutcome = 'perfect' | 'snap' | 'turbo' | 'graze' | 'crash';
+
+export interface AimAssistInfo {
+  active: boolean;
+  aligned: boolean;
+  perfectAligned: boolean;
+  perfectAngle: number | null;
+  windowHalfAngle: number;
+  signedErrorRad: number | null;
+  jumpsCompleted: number;
+}
+
+export interface ChallengeData {
+  id: string;
+  seed: string;
+  challengerName: string;
+  targetScore: number;
+  targetMaxRing: number;
+  targetDuration: number;
+  timeline: GhostPoint[];
+}
 
 export interface GhostPoint {
   ringIndex: number;
@@ -262,12 +291,16 @@ export interface PersistentStats {
   selectedAudioTheme: AudioThemeId;
   muted: boolean;
   musicMuted: boolean;
+  onboardingCompleted: boolean;
+  firstRunRecoveryUsed: boolean;
 }
 
 export interface GameSnapshot {
   phase: GamePhase;
+  paused: boolean;
   mode: GameMode;
   dailyDate: string;
+  runSeed: string;
   skin: OrbSkinId;
   trail: TrailStyleId;
   audioTheme: AudioThemeId;
@@ -285,9 +318,18 @@ export interface GameSnapshot {
   feverShield: boolean;
   medal: MedalTier;
   failReason: FailReason | null;
+  lastLaunchTiming: LaunchTimingFeedback | null;
+  successfulJumps: number;
+  tutorialActive: boolean;
+  aimAssistActive: boolean;
+  freeRecoveryAvailable: boolean;
+  freeRecoveryUsedThisRun: boolean;
   shotHistory: ShotOutcome[];
   paceDelta: number | null;
   paceLabel: string | null;
+  ghostKind: 'best' | 'rival' | null;
+  challenge: ChallengeData | null;
+  challengeOutcome: 'win' | 'tie' | 'loss' | null;
   paletteName: string;
   canRestart: boolean;
 }
@@ -304,6 +346,9 @@ export type GameEventType =
   | 'glitchFlip'
   | 'shard'
   | 'shieldSave'
+  | 'freeRecovery'
+  | 'timingFeedback'
+  | 'pauseChange'
   | 'newBest'
   | 'decayWarn'
   | 'crash'
@@ -315,5 +360,10 @@ export interface GameEvent {
   score?: number;
   tier?: number;
   tierLabel?: string;
+  ringIndex?: number;
+  failReason?: FailReason;
+  timing?: LaunchTimingFeedback;
+  paused?: boolean;
+  isFirstJump?: boolean;
   snapshot?: GameSnapshot;
 }

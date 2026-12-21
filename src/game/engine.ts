@@ -1,4 +1,6 @@
 import {
+  AIM_ASSIST_JUMP_COUNT,
+  AIM_GREEN_COLOR,
   BASE_CAPTURE_MULTIPLIER,
   BASE_NEUTRAL_PERKS,
   BULLET_TIME_DURATION,
@@ -14,6 +16,7 @@ import {
   HITSTOP_PERFECT_SECONDS,
   LAUNCH_SPEED,
   MAX_COMBO_MULTIPLIER,
+  MAX_PARTICLES,
   ORB_RADIUS,
   OUT_OF_BOUNDS_X,
   SNAP_EASE_DURATION,
@@ -29,12 +32,14 @@ import {
   getTodayDateString,
   getTrailDef,
 } from './constants';
+import { generateRunSeed } from './challenge';
 import {
   clamp,
   closestPointOnSegment,
   computePerfectLaunchAngle,
   createGravityWellBetween,
   createLaserGateBetween,
+  evaluateLaunchTiming,
   generateNextRing,
   getDifficultyForIndex,
   getLaserGateState,
@@ -48,7 +53,9 @@ import {
 } from './math';
 import { loadStats, saveStats } from './storage';
 import type {
+  AimAssistInfo,
   AudioThemeId,
+  ChallengeData,
   EnergyShard,
   FailReason,
   FloatingText,
@@ -60,6 +67,7 @@ import type {
   GhostState,
   GravityWell,
   LaserGate,
+  LaunchTimingFeedback,
   Orb,
   OrbSkinId,
   Palette,
@@ -79,6 +87,15 @@ export type EventListener = (event: GameEvent) => void;
 export interface EngineOptions {
   rng?: () => number;
   persist?: boolean;
+  /** Enables first-game one-time free recovery (defaults to true in persisted production runs) */
+  enableFirstRunRecovery?: boolean;
+}
+
+export function createCourseRng(seed: string): () => number {
+  if (seed.startsWith('daily-')) {
+    return createSeededRngFromString(`orbit-snap-${seed}`);
+  }
+  return createSeededRngFromString(`orbit-snap-course-${seed}`);
 }
 
 export function formatPaceLabel(delta: number): string {
@@ -91,6 +108,7 @@ export function formatPaceLabel(delta: number): string {
 
 export class OrbitSnapEngine {
   public phase: GamePhase = 'title';
+  public paused = false;
   public mode: GameMode = 'endless';
   public rings: Ring[] = [];
   public shards: EnergyShard[] = [];
@@ -104,6 +122,7 @@ export class OrbitSnapEngine {
   public orb!: Orb;
 
   public currentRingIndex = 0;
+  public successfulJumps = 0;
   public score = 0;
   public runShards = 0;
   public tier = 0;
@@ -114,11 +133,19 @@ export class OrbitSnapEngine {
   public isNewBest = false;
   public runStartBestScore = 0;
   public failReason: FailReason | null = null;
+  public lastLaunchTiming: LaunchTimingFeedback | null = null;
+  public freeRecoveryAvailable = false;
+  public freeRecoveryUsedThisRun = false;
   public shotHistory: ShotOutcome[] = [];
   public runElapsed = 0;
+  public runSeed = '';
+  public activeChallenge: ChallengeData | null = null;
   public runGhostTimeline: GhostPoint[] = [];
   public activeGhostTimeline: GhostPoint[] = [];
   public paceDelta: number | null = null;
+
+  public maxParticles = MAX_PARTICLES;
+  public particleScale = 1.0;
 
   public cameraY = 0;
   public targetCameraY = 0;
@@ -137,6 +164,8 @@ export class OrbitSnapEngine {
 
   public stats: PersistentStats;
 
+  private hasCustomRng: boolean;
+  private enableFirstRunRecovery: boolean;
   private baseRng: () => number;
   private rng: () => number;
   private persist: boolean;
@@ -145,9 +174,11 @@ export class OrbitSnapEngine {
   private listeners = new Set<EventListener>();
 
   constructor(options: EngineOptions = {}) {
+    this.hasCustomRng = typeof options.rng === 'function';
     this.baseRng = options.rng ?? Math.random;
     this.rng = this.baseRng;
     this.persist = options.persist ?? true;
+    this.enableFirstRunRecovery = options.enableFirstRunRecovery ?? this.persist;
     this.stats = this.persist
       ? loadStats()
       : {
@@ -167,6 +198,8 @@ export class OrbitSnapEngine {
           selectedAudioTheme: 'synthwave',
           muted: false,
           musicMuted: false,
+          onboardingCompleted: false,
+          firstRunRecoveryUsed: false,
         };
 
     this.initStars();
@@ -185,14 +218,34 @@ export class OrbitSnapEngine {
   }
 
   public getActiveBestScore(): number {
+    if (this.mode === 'challenge' && this.activeChallenge) {
+      return this.activeChallenge.targetScore;
+    }
     return this.mode === 'daily' ? this.stats.dailyBestScore : this.stats.bestScore;
   }
 
+  public getChallengeOutcome(): 'win' | 'tie' | 'loss' | null {
+    if (this.mode !== 'challenge' || !this.activeChallenge || this.phase !== 'gameover') {
+      return null;
+    }
+    if (this.score > this.activeChallenge.targetScore) return 'win';
+    if (this.score === this.activeChallenge.targetScore) return 'tie';
+    return 'loss';
+  }
+
   public getSnapshot(): GameSnapshot {
+    const ghostKind: 'best' | 'rival' | null =
+      this.activeGhostTimeline.length >= 2
+        ? this.mode === 'challenge'
+          ? 'rival'
+          : 'best'
+        : null;
     return {
       phase: this.phase,
+      paused: this.paused,
       mode: this.mode,
       dailyDate: this.stats.dailyDate,
+      runSeed: this.runSeed,
       skin: this.stats.selectedSkin,
       trail: this.stats.selectedTrail,
       audioTheme: this.stats.selectedAudioTheme,
@@ -210,12 +263,56 @@ export class OrbitSnapEngine {
       feverShield: this.feverShield,
       medal: getMedalForScore(this.score),
       failReason: this.failReason,
+      lastLaunchTiming: this.lastLaunchTiming,
+      successfulJumps: this.successfulJumps,
+      tutorialActive:
+        this.phase === 'playing' && !this.stats.onboardingCompleted && this.successfulJumps === 0,
+      aimAssistActive: this.phase === 'playing' && this.successfulJumps < AIM_ASSIST_JUMP_COUNT,
+      freeRecoveryAvailable: this.freeRecoveryAvailable,
+      freeRecoveryUsedThisRun: this.freeRecoveryUsedThisRun,
       shotHistory: [...this.shotHistory],
       paceDelta: this.paceDelta,
       paceLabel: this.paceDelta !== null ? formatPaceLabel(this.paceDelta) : null,
+      ghostKind,
+      challenge: this.activeChallenge ? { ...this.activeChallenge } : null,
+      challengeOutcome: this.getChallengeOutcome(),
       paletteName: this.palette.name,
       canRestart: this.phase === 'gameover' && this.gameOverTimer >= GAMEOVER_LOCKOUT_SECONDS,
     };
+  }
+
+  public setPerformanceProfile(maxParticles: number, particleScale: number): void {
+    this.maxParticles = Math.max(20, maxParticles);
+    this.particleScale = clamp(particleScale, 0.25, 1);
+  }
+
+  public pause(): void {
+    if (this.phase !== 'playing' || this.paused) return;
+    this.paused = true;
+    this.emit({ type: 'pauseChange', paused: true, snapshot: this.getSnapshot() });
+  }
+
+  public resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.emit({ type: 'pauseChange', paused: false, snapshot: this.getSnapshot() });
+  }
+
+  public startChallenge(challenge: ChallengeData, nextPhase: GamePhase = 'playing'): void {
+    this.activeChallenge = {
+      ...challenge,
+      timeline: challenge.timeline.map((pt) => ({ ...pt })),
+    };
+    this.mode = 'challenge';
+    this.paused = false;
+    this.resetWorld(nextPhase);
+  }
+
+  public exitChallenge(): void {
+    this.activeChallenge = null;
+    this.mode = 'endless';
+    this.paused = false;
+    this.resetWorld('title');
   }
 
   public buyOrEquipTrail(id: TrailStyleId): { ok: boolean; bought: boolean; reason?: string } {
@@ -257,8 +354,12 @@ export class OrbitSnapEngine {
   }
 
   public setMode(mode: GameMode): void {
-    if (this.mode === mode) return;
+    if (this.mode === mode && (mode !== 'challenge' || this.activeChallenge)) return;
+    if (mode !== 'challenge') {
+      this.activeChallenge = null;
+    }
     this.mode = mode;
+    this.paused = false;
     this.resetWorld(this.phase === 'gameover' ? 'title' : this.phase);
   }
 
@@ -275,8 +376,8 @@ export class OrbitSnapEngine {
   }
 
   public getActivePerks(): SkinPerks {
-    // Keep Daily Challenge 100% skin-neutral for fair leaderboard competition
-    if (this.mode === 'daily') return BASE_NEUTRAL_PERKS;
+    // Keep Daily Challenge & Friend Challenges 100% skin-neutral for fair competition
+    if (this.mode === 'daily' || this.mode === 'challenge') return BASE_NEUTRAL_PERKS;
     return getSkinDef(this.stats.selectedSkin).perks;
   }
 
@@ -313,13 +414,20 @@ export class OrbitSnapEngine {
       if (this.persist) saveStats(this.stats);
     }
 
-    // Use deterministic daily PRNG in Daily Challenge mode so every player shares today's course
-    this.rng =
-      this.mode === 'daily'
-        ? createSeededRngFromString(`orbit-snap-daily-${this.stats.dailyDate}`)
-        : this.baseRng;
+    // Deterministic seeded PRNG for Daily, Friend Challenge, and shareable Endless runs
+    if (this.mode === 'challenge' && this.activeChallenge) {
+      this.runSeed = this.activeChallenge.seed;
+      this.rng = createCourseRng(this.runSeed);
+    } else if (this.mode === 'daily') {
+      this.runSeed = `daily-${this.stats.dailyDate}`;
+      this.rng = createCourseRng(this.runSeed);
+    } else {
+      this.runSeed = generateRunSeed(this.baseRng);
+      this.rng = this.hasCustomRng ? this.baseRng : createCourseRng(this.runSeed);
+    }
 
     this.phase = nextPhase;
+    this.paused = false;
     this.rings = [];
     this.shards = [];
     this.laserGates = [];
@@ -331,6 +439,7 @@ export class OrbitSnapEngine {
     this.nextRingId = 1;
 
     this.currentRingIndex = 0;
+    this.successfulJumps = 0;
     this.score = 0;
     this.runShards = 0;
     this.tier = 0;
@@ -341,10 +450,21 @@ export class OrbitSnapEngine {
     this.isNewBest = false;
     this.runStartBestScore = this.getActiveBestScore();
     this.failReason = null;
+    this.lastLaunchTiming = null;
+    this.freeRecoveryUsedThisRun = false;
+    this.freeRecoveryAvailable =
+      this.enableFirstRunRecovery &&
+      !this.stats.firstRunRecoveryUsed &&
+      this.mode !== 'challenge';
     this.shotHistory = [];
     this.runElapsed = 0;
     this.runGhostTimeline = [{ ringIndex: 0, x: 0, y: 0, t: 0 }];
-    const savedGhost = this.mode === 'daily' ? this.stats.dailyBestGhost : this.stats.bestGhost;
+    const savedGhost =
+      this.mode === 'challenge' && this.activeChallenge
+        ? this.activeChallenge.timeline
+        : this.mode === 'daily'
+          ? this.stats.dailyBestGhost
+          : this.stats.bestGhost;
     this.activeGhostTimeline = savedGhost.map((pt) => ({ ...pt }));
     this.paceDelta = null;
     this.shakeTime = 0;
@@ -451,13 +571,49 @@ export class OrbitSnapEngine {
     return this.rings[this.currentRingIndex + 1] ?? null;
   }
 
-  public getAimAlignment(): { aligned: boolean; perfectAligned: boolean } {
+  public getAimAssistInfo(): AimAssistInfo {
+    const active = this.phase === 'playing' && this.successfulJumps < AIM_ASSIST_JUMP_COUNT;
     if (this.orb.mode !== 'orbit' || !this.orb.alive) {
-      return { aligned: false, perfectAligned: false };
+      return {
+        active,
+        aligned: false,
+        perfectAligned: false,
+        perfectAngle: null,
+        windowHalfAngle: 0.25,
+        signedErrorRad: null,
+        jumpsCompleted: this.successfulJumps,
+      };
     }
     const current = this.getCurrentRing();
     const next = this.getNextRing();
-    if (!next) return { aligned: false, perfectAligned: false };
+    if (!next) {
+      return {
+        active,
+        aligned: false,
+        perfectAligned: false,
+        perfectAngle: null,
+        windowHalfAngle: 0.25,
+        signedErrorRad: null,
+        jumpsCompleted: this.successfulJumps,
+      };
+    }
+
+    const perks = this.getActivePerks();
+    const captureMult =
+      (this.feverActive || this.feverShield ? FEVER_CAPTURE_MULTIPLIER : BASE_CAPTURE_MULTIPLIER) *
+      perks.captureRadiusMult;
+    const effectiveCapture = next.radius * captureMult;
+
+    const timing = evaluateLaunchTiming(
+      current.x,
+      current.y,
+      current.radius,
+      current.direction,
+      this.orb.angle,
+      next.x,
+      next.y,
+      effectiveCapture
+    );
 
     const tangent = getTangentVector(this.orb.angle, current.direction);
     const { dist, forwardDist } = rayToPointDistance(
@@ -468,19 +624,32 @@ export class OrbitSnapEngine {
       next.x,
       next.y
     );
-    if (forwardDist <= 0) return { aligned: false, perfectAligned: false };
+    const aligned = forwardDist > 0 && dist <= effectiveCapture;
+    const perfectAligned =
+      forwardDist > 0 && dist <= next.perfectRadius * perks.perfectRadiusMult;
 
-    const perks = this.getActivePerks();
-    const captureMult =
-      (this.feverActive || this.feverShield ? FEVER_CAPTURE_MULTIPLIER : BASE_CAPTURE_MULTIPLIER) *
-      perks.captureRadiusMult;
     return {
-      aligned: dist <= next.radius * captureMult,
-      perfectAligned: dist <= next.perfectRadius * perks.perfectRadiusMult,
+      active,
+      aligned,
+      perfectAligned,
+      perfectAngle: timing.perfectAngle,
+      windowHalfAngle: timing.windowHalfAngle,
+      signedErrorRad: timing.signedErrorRad,
+      jumpsCompleted: this.successfulJumps,
     };
   }
 
+  public getAimAlignment(): { aligned: boolean; perfectAligned: boolean } {
+    const info = this.getAimAssistInfo();
+    return { aligned: info.aligned, perfectAligned: info.perfectAligned };
+  }
+
   public handleTap(): void {
+    if (this.paused) {
+      this.resume();
+      return;
+    }
+
     if (this.phase === 'title') {
       this.phase = 'playing';
       this.stats.totalRuns += 1;
@@ -505,8 +674,34 @@ export class OrbitSnapEngine {
 
   public launchOrb(): void {
     const ring = this.getCurrentRing();
+    const next = this.getNextRing();
     const tangent = getTangentVector(this.orb.angle, ring.direction);
-    const launchSpeed = LAUNCH_SPEED * this.getActivePerks().launchSpeedMult;
+    const perks = this.getActivePerks();
+    const launchSpeed = LAUNCH_SPEED * perks.launchSpeedMult;
+
+    // Classify exact launch timing (ON TARGET / TOO EARLY / TOO LATE / OFF AXIS)
+    if (next) {
+      const captureMult =
+        (this.feverActive || this.feverShield
+          ? FEVER_CAPTURE_MULTIPLIER
+          : BASE_CAPTURE_MULTIPLIER) * perks.captureRadiusMult;
+      const evalRes = evaluateLaunchTiming(
+        ring.x,
+        ring.y,
+        ring.radius,
+        ring.direction,
+        this.orb.angle,
+        next.x,
+        next.y,
+        next.radius * captureMult
+      );
+      this.lastLaunchTiming = evalRes.timing;
+      if (evalRes.timing === 'too_early' || evalRes.timing === 'too_late') {
+        this.emit({ type: 'timingFeedback', timing: evalRes.timing });
+      }
+    } else {
+      this.lastLaunchTiming = null;
+    }
 
     const launchOrigin = getOrbitPosition(ring.x, ring.y, ring.radius, this.orb.angle);
     this.orb.x = launchOrigin.x;
@@ -521,10 +716,11 @@ export class OrbitSnapEngine {
 
     const color = this.feverActive ? FEVER_COLOR : this.palette.primary;
     this.spawnParticles(this.orb.x, this.orb.y, 10, color, 80, 210, -tangent.x, -tangent.y, 0.9);
-    this.emit({ type: 'launch' });
+    this.emit({ type: 'launch', isFirstJump: this.successfulJumps === 0, ringIndex: ring.index });
   }
 
   public update(rawDt: number): void {
+    if (this.paused) return;
     const dt = clamp(rawDt, 0, 0.05);
     this.elapsed += dt;
 
@@ -998,7 +1194,7 @@ export class OrbitSnapEngine {
     this.orb.x = nextX;
     this.orb.y = nextY;
 
-    // 6. Out-of-bounds failure check
+    // 6. Out-of-bounds failure check (with accurate TOO EARLY / TOO LATE classification)
     const currentRing = this.getCurrentRing();
     const topRing = this.rings[this.rings.length - 1];
     if (
@@ -1006,7 +1202,13 @@ export class OrbitSnapEngine {
       this.orb.y < topRing.y - 260 ||
       this.orb.y > currentRing.y + 270
     ) {
-      this.crash('missed');
+      const missReason: FailReason =
+        this.lastLaunchTiming === 'too_early'
+          ? 'too_early'
+          : this.lastLaunchTiming === 'too_late'
+            ? 'too_late'
+            : 'missed';
+      this.crash(missReason);
     }
   }
 
@@ -1042,6 +1244,13 @@ export class OrbitSnapEngine {
           blocker.alive = false;
         }
       }
+    }
+
+    const wasFirstJump = this.successfulJumps === 0;
+    this.successfulJumps += 1;
+    if (!this.stats.onboardingCompleted) {
+      this.stats.onboardingCompleted = true;
+      if (this.persist) saveStats(this.stats);
     }
 
     this.currentRingIndex = finalIndex;
@@ -1102,9 +1311,11 @@ export class OrbitSnapEngine {
     if (isPerfect) {
       this.streak += wasTurbo ? 2 : 1;
       this.maxRunStreak = Math.max(this.maxRunStreak, this.streak);
-      this.stats.totalPerfects += 1;
-      if (this.streak > this.stats.bestStreak) {
-        this.stats.bestStreak = this.streak;
+      if (this.mode !== 'challenge') {
+        this.stats.totalPerfects += 1;
+        if (this.streak > this.stats.bestStreak) {
+          this.stats.bestStreak = this.streak;
+        }
       }
 
       if (this.streak >= perks.feverThreshold) {
@@ -1167,13 +1378,13 @@ export class OrbitSnapEngine {
       if (triggerWarp) {
         this.flashAlpha = 0.25;
         this.flashColor = WARP_RING_COLOR;
-        this.emit({ type: 'warp', streak: this.streak, score: this.score });
+        this.emit({ type: 'warp', streak: this.streak, score: this.score, isFirstJump: wasFirstJump });
       } else if (!wasFever && this.feverActive) {
         this.flashAlpha = 0.24;
         this.flashColor = FEVER_COLOR;
-        this.emit({ type: 'feverStart', streak: this.streak, score: this.score });
+        this.emit({ type: 'feverStart', streak: this.streak, score: this.score, isFirstJump: wasFirstJump });
       } else {
-        this.emit({ type: 'perfect', streak: this.streak, score: this.score });
+        this.emit({ type: 'perfect', streak: this.streak, score: this.score, isFirstJump: wasFirstJump });
       }
     } else {
       this.streak = 0;
@@ -1207,7 +1418,7 @@ export class OrbitSnapEngine {
         age: 0,
         maxAge: 0.72,
       });
-      this.emit({ type: 'snap', score: this.score });
+      this.emit({ type: 'snap', score: this.score, isFirstJump: wasFirstJump });
     }
 
     while (this.rings.length - 1 - this.currentRingIndex < 4) {
@@ -1283,6 +1494,11 @@ export class OrbitSnapEngine {
       });
     }
 
+    // Challenge mode is strictly isolated from Endless/Daily competitive rankings & ghost records
+    if (this.mode === 'challenge') {
+      return;
+    }
+
     const activeBest = this.getActiveBestScore();
     if (this.score > activeBest) {
       if (this.mode === 'daily') {
@@ -1337,11 +1553,101 @@ export class OrbitSnapEngine {
     this.gravityWells = this.gravityWells.filter((w) => w.y < maxY);
   }
 
+  private triggerFreeRecovery(reason: FailReason): void {
+    this.freeRecoveryAvailable = false;
+    this.freeRecoveryUsedThisRun = true;
+    this.stats.firstRunRecoveryUsed = true;
+    if (this.persist) saveStats(this.stats);
+
+    const ring = this.getCurrentRing();
+    const next = this.getNextRing();
+    ring.decayRemaining = ring.decayTotal;
+    this.decayWarnTick = -1;
+    this.bulletTimeTimer = 0;
+    this.timeScale = 1;
+    this.grazeEdgeFlash = 0;
+
+    // Reposition orb smoothly ~0.5s ahead of the optimal green launch angle
+    let safeAngle = -Math.PI * 0.6;
+    if (next) {
+      const perfectAngle = computePerfectLaunchAngle(
+        ring.x,
+        ring.y,
+        ring.radius,
+        ring.direction,
+        next.x,
+        next.y
+      );
+      if (perfectAngle !== null) {
+        safeAngle = perfectAngle - ring.direction * 1.25;
+      }
+    }
+
+    const pos = getOrbitPosition(ring.x, ring.y, ring.radius, safeAngle);
+    this.orb.mode = 'orbit';
+    this.orb.alive = true;
+    this.orb.x = pos.x;
+    this.orb.y = pos.y;
+    this.orb.vx = 0;
+    this.orb.vy = 0;
+    this.orb.angle = safeAngle;
+    this.orb.ringId = ring.id;
+    this.orb.snapFromRadius = ring.radius * 1.2;
+    this.orb.snapTimer = 0;
+    this.orb.snapDuration = SNAP_EASE_DURATION;
+    this.orb.enteredRingId = null;
+    this.orb.minDistToEnteredRing = Number.POSITIVE_INFINITY;
+    this.orb.trail = [];
+
+    this.flashAlpha = 0.24;
+    this.flashColor = AIM_GREEN_COLOR;
+    this.triggerShake(0.16, 5);
+    this.spawnParticles(ring.x, ring.y, 24, AIM_GREEN_COLOR, 70, 220);
+    this.shockwaves.push({
+      x: ring.x,
+      y: ring.y,
+      radius: 10,
+      maxRadius: ring.radius * 2.4,
+      color: AIM_GREEN_COLOR,
+      lineWidth: 3.5,
+      age: 0,
+      maxAge: 0.48,
+    });
+
+    const headline =
+      reason === 'too_early'
+        ? 'TOO EARLY!'
+        : reason === 'too_late'
+          ? 'TOO LATE!'
+          : 'FREE RECOVERY!';
+    this.floatingTexts.push({
+      x: ring.x,
+      y: ring.y - ring.radius - 28,
+      vy: -36,
+      text: headline,
+      subtext: 'FREE SAVE • TAP IN GREEN',
+      color: AIM_GREEN_COLOR,
+      scale: 1.08,
+      age: 0,
+      maxAge: 1.35,
+    });
+
+    this.emit({ type: 'freeRecovery', failReason: reason, snapshot: this.getSnapshot() });
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+  }
+
   private crash(reason: FailReason): void {
     if (!this.orb.alive || this.phase === 'gameover') return;
 
+    // One free recovery during the player's very first game
+    if (this.freeRecoveryAvailable && !this.freeRecoveryUsedThisRun) {
+      this.triggerFreeRecovery(reason);
+      return;
+    }
+
     this.orb.alive = false;
     this.phase = 'gameover';
+    this.paused = false;
     this.failReason = reason;
     this.shotHistory.push('crash');
     this.gameOverTimer = 0;
@@ -1352,6 +1658,10 @@ export class OrbitSnapEngine {
     this.feverActive = false;
     this.feverShield = false;
     this.streak = 0;
+
+    if (this.enableFirstRunRecovery && !this.stats.firstRunRecoveryUsed) {
+      this.stats.firstRunRecoveryUsed = true;
+    }
 
     this.triggerShake(0.32, 11);
     this.flashAlpha = 0.34;
@@ -1373,7 +1683,21 @@ export class OrbitSnapEngine {
       maxAge: 0.45,
     });
 
-    if (this.isNewBest) {
+    if (reason === 'too_early' || reason === 'too_late') {
+      const curr = this.getCurrentRing();
+      this.floatingTexts.push({
+        x: curr.x,
+        y: curr.y - curr.radius - 22,
+        vy: -32,
+        text: reason === 'too_early' ? 'TOO EARLY!' : 'TOO LATE!',
+        color: '#ffb830',
+        scale: 1.15,
+        age: 0,
+        maxAge: 0.95,
+      });
+    }
+
+    if (this.isNewBest && this.mode !== 'challenge') {
       if (this.mode === 'daily') {
         this.stats.dailyBestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
       } else {
@@ -1381,7 +1705,7 @@ export class OrbitSnapEngine {
       }
     }
     if (this.persist) saveStats(this.stats);
-    this.emit({ type: 'crash', score: this.score, snapshot: this.getSnapshot() });
+    this.emit({ type: 'crash', score: this.score, failReason: reason, snapshot: this.getSnapshot() });
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
   }
 
@@ -1489,10 +1813,11 @@ export class OrbitSnapEngine {
     biasY = 0,
     spread = Math.PI * 2
   ): void {
+    const scaledCount = Math.max(2, Math.round(count * this.particleScale));
     const hasBias = biasX !== 0 || biasY !== 0;
     const baseAngle = hasBias ? Math.atan2(biasY, biasX) : 0;
 
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < scaledCount; i++) {
       const angle = hasBias
         ? baseAngle + (this.rng() - 0.5) * spread * 2
         : this.rng() * Math.PI * 2;
@@ -1509,6 +1834,9 @@ export class OrbitSnapEngine {
         maxAge: 0.32 + this.rng() * 0.38,
         drag: 3.4,
       });
+    }
+    if (this.particles.length > this.maxParticles) {
+      this.particles.splice(0, this.particles.length - this.maxParticles);
     }
   }
 

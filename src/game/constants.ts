@@ -29,9 +29,15 @@ export const FEVER_STREAK_THRESHOLD = 3;
 export const MAX_COMBO_MULTIPLIER = 5;
 
 /** Restart lockout after crash so accidental frantic taps don't skip Game Over */
-export const GAMEOVER_LOCKOUT_SECONDS = 0.36;
+export const GAMEOVER_LOCKOUT_SECONDS = 0.3;
 export const HITSTOP_CRASH_SECONDS = 0.065;
 export const HITSTOP_PERFECT_SECONDS = 0.025;
+
+/** First-15-seconds onboarding & green aiming assist */
+export const AIM_ASSIST_JUMP_COUNT = 3;
+export const AIM_GREEN_COLOR = '#2dff9b';
+export const RIVAL_GHOST_COLOR = '#ff4fd8';
+export const MAX_PARTICLES = 120;
 
 /** Bullet-Time Graze slow-motion & camera feel */
 export const BULLET_TIME_SCALE = 0.35;

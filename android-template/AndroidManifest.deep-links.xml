@@ -1,0 +1,21 @@
+<!--
+  Merge these intent-filters inside <activity android:name=".MainActivity" ...>
+  in android/app/src/main/AndroidManifest.xml (and set android:screenOrientation="portrait"
+  android:hardwareAccelerated="true" android:launchMode="singleTask").
+-->
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="orbitsnap" android:host="challenge" />
+</intent-filter>
+
+<intent-filter android:autoVerify="true">
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data
+        android:scheme="https"
+        android:host="orbit-snap-nine.vercel.app"
+        android:pathPrefix="/challenge" />
+</intent-filter>

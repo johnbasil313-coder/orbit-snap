@@ -8,6 +8,7 @@ import type {
   EnergyShard,
   GravityWell,
   LaserGate,
+  LaunchTimingFeedback,
   Ring,
   RingKind,
   SatelliteBlocker,
@@ -24,6 +25,68 @@ export function lerp(a: number, b: number, t: number): number {
 
 export function dist(ax: number, ay: number, bx: number, by: number): number {
   return Math.hypot(bx - ax, by - ay);
+}
+
+/** Wraps an angle in radians cleanly into (-π, π]. */
+export function normalizeAngle(angle: number): number {
+  let a = (angle + Math.PI) % (Math.PI * 2);
+  if (a <= 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
+
+/**
+ * Evaluates signed launch timing relative to the optimal tangent launch angle
+ * along the orb's orbital travel direction.
+ * - signedErrorRad < 0 => orb has not yet reached the ideal angle (TOO EARLY)
+ * - signedErrorRad > 0 => orb has already passed the ideal angle (TOO LATE)
+ */
+export function evaluateLaunchTiming(
+  fromX: number,
+  fromY: number,
+  fromRadius: number,
+  direction: 1 | -1,
+  orbAngle: number,
+  toX: number,
+  toY: number,
+  effectiveCaptureRadius: number
+): {
+  timing: LaunchTimingFeedback;
+  perfectAngle: number | null;
+  windowHalfAngle: number;
+  signedErrorRad: number | null;
+} {
+  const perfectAngle = computePerfectLaunchAngle(fromX, fromY, fromRadius, direction, toX, toY);
+  const centerDist = Math.hypot(toX - fromX, toY - fromY);
+  const windowHalfAngle =
+    centerDist > 1e-3
+      ? Math.asin(clamp(effectiveCaptureRadius / centerDist, 0.05, 0.92))
+      : 0.28;
+
+  if (perfectAngle === null) {
+    return { timing: 'off_axis', perfectAngle: null, windowHalfAngle, signedErrorRad: null };
+  }
+
+  const origin = getOrbitPosition(fromX, fromY, fromRadius, orbAngle);
+  const tangent = getTangentVector(orbAngle, direction);
+  const ray = rayToPointDistance(origin.x, origin.y, tangent.x, tangent.y, toX, toY);
+
+  const signedErrorRad = normalizeAngle(orbAngle - perfectAngle) * direction;
+
+  if (ray.forwardDist > 0 && ray.dist <= effectiveCaptureRadius) {
+    return { timing: 'on_target', perfectAngle, windowHalfAngle, signedErrorRad };
+  }
+
+  // Within ±112° of the optimal launch angle, classify clearly as TOO EARLY or TOO LATE
+  if (Math.abs(signedErrorRad) <= Math.PI * 0.62) {
+    return {
+      timing: signedErrorRad < 0 ? 'too_early' : 'too_late',
+      perfectAngle,
+      windowHalfAngle,
+      signedErrorRad,
+    };
+  }
+
+  return { timing: 'off_axis', perfectAngle, windowHalfAngle, signedErrorRad };
 }
 
 /**

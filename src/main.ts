@@ -1,7 +1,17 @@
 import './styles.css';
+import { GameplayAnalytics } from './game/analytics';
 import { SoundEngine } from './game/audio';
+import {
+  buildChallengeUrls,
+  decodeChallengeToken,
+  encodeChallengeToken,
+  extractChallengeTokenFromUrl,
+} from './game/challenge';
 import { ORB_SKINS, SHOP_AUDIO_THEMES, SHOP_TRAILS } from './game/constants';
 import { OrbitSnapEngine } from './game/engine';
+import { HapticsManager } from './game/haptics';
+import { initNativeBridge } from './game/native';
+import { PerformanceMonitor } from './game/performance';
 import { OrbitSnapRenderer } from './game/renderer';
 import { formatShareCard, formatShotGrid } from './game/share';
 import type { FailReason, GameSnapshot, MedalTier } from './game/types';
@@ -18,13 +28,18 @@ const hudShardPill = mustGet<HTMLDivElement>('hud-shard-pill');
 const hudShards = mustGet<HTMLSpanElement>('hud-shards');
 const hudTierPill = mustGet<HTMLDivElement>('hud-tier-pill');
 const hudTierText = mustGet<HTMLSpanElement>('hud-tier-text');
+const hudChallengePill = mustGet<HTMLDivElement>('hud-challenge-pill');
 const hudScore = mustGet<HTMLDivElement>('hud-score');
 const hudPacePill = mustGet<HTMLDivElement>('hud-pace-pill');
 const hudStreakPill = mustGet<HTMLDivElement>('hud-streak-pill');
 const hudStreakText = mustGet<HTMLSpanElement>('hud-streak-text');
 const aimHint = mustGet<HTMLDivElement>('aim-hint');
+const recoveryBadge = mustGet<HTMLDivElement>('recovery-badge');
 const tierBanner = mustGet<HTMLDivElement>('tier-banner');
+const globalToast = mustGet<HTMLDivElement>('global-toast');
 
+const analyticsBtn = mustGet<HTMLButtonElement>('analytics-btn');
+const pauseBtn = mustGet<HTMLButtonElement>('pause-btn');
 const musicBtn = mustGet<HTMLButtonElement>('music-btn');
 const iconMusicOn = mustGet<HTMLElement>('icon-music-on');
 const iconMusicOff = mustGet<HTMLElement>('icon-music-off');
@@ -37,11 +52,20 @@ const titleOverlay = mustGet<HTMLElement>('title-overlay');
 const titleBestBadge = mustGet<HTMLDivElement>('title-best-badge');
 const titleBestLabel = mustGet<HTMLSpanElement>('title-best-label');
 const titleBestValue = mustGet<HTMLElement>('title-best-value');
+const titleChallengeBanner = mustGet<HTMLDivElement>('title-challenge-banner');
+const titleChallengeText = mustGet<HTMLSpanElement>('title-challenge-text');
+const titleChallengeExit = mustGet<HTMLButtonElement>('title-challenge-exit');
+const tapCtaLabel = mustGet<HTMLSpanElement>('tap-cta-label');
 const modeEndlessBtn = mustGet<HTMLButtonElement>('mode-endless-btn');
 const modeDailyBtn = mustGet<HTMLButtonElement>('mode-daily-btn');
 const shopOpenBtn = mustGet<HTMLButtonElement>('shop-open-btn');
 const skinBar = mustGet<HTMLDivElement>('skin-bar');
 const skinHint = mustGet<HTMLParagraphElement>('skin-hint');
+
+const pauseOverlay = mustGet<HTMLElement>('pause-overlay');
+const resumeBtn = mustGet<HTMLButtonElement>('resume-btn');
+const pauseRestartBtn = mustGet<HTMLButtonElement>('pause-restart-btn');
+const pauseMenuBtn = mustGet<HTMLButtonElement>('pause-menu-btn');
 
 const shopOverlay = mustGet<HTMLElement>('shop-overlay');
 const shopCloseBtn = mustGet<HTMLButtonElement>('shop-close-btn');
@@ -50,13 +74,29 @@ const shopToast = mustGet<HTMLParagraphElement>('shop-toast');
 const shopTrailsList = mustGet<HTMLDivElement>('shop-trails-list');
 const shopAudioList = mustGet<HTMLDivElement>('shop-audio-list');
 
+const analyticsOverlay = mustGet<HTMLElement>('analytics-overlay');
+const analyticsCloseBtn = mustGet<HTMLButtonElement>('analytics-close-btn');
+const analyticsOptBtn = mustGet<HTMLButtonElement>('analytics-opt-btn');
+const analyticsToast = mustGet<HTMLParagraphElement>('analytics-toast');
+const analyticsKpiGrid = mustGet<HTMLDivElement>('analytics-kpi-grid');
+const analyticsFailBars = mustGet<HTMLDivElement>('analytics-fail-bars');
+const analyticsMetaRow = mustGet<HTMLDivElement>('analytics-meta-row');
+const analyticsExportJsonBtn = mustGet<HTMLButtonElement>('analytics-export-json');
+const analyticsExportCsvBtn = mustGet<HTMLButtonElement>('analytics-export-csv');
+const analyticsResetBtn = mustGet<HTMLButtonElement>('analytics-reset-btn');
+
 const gameoverOverlay = mustGet<HTMLElement>('gameover-overlay');
 const failReasonEl = mustGet<HTMLParagraphElement>('fail-reason');
+const failTipEl = mustGet<HTMLParagraphElement>('fail-tip');
+const challengeResultBanner = mustGet<HTMLDivElement>('challenge-result-banner');
+const challengeResultTitle = mustGet<HTMLSpanElement>('challenge-result-title');
+const challengeResultScores = mustGet<HTMLSpanElement>('challenge-result-scores');
 const finalScoreEl = mustGet<HTMLDivElement>('final-score');
 const newBestTag = mustGet<HTMLDivElement>('new-best-tag');
 const medalRow = mustGet<HTMLDivElement>('medal-row');
 const medalBadge = mustGet<HTMLSpanElement>('medal-badge');
 const medalLabel = mustGet<HTMLSpanElement>('medal-label');
+const finalBestLabel = mustGet<HTMLSpanElement>('final-best-label');
 const finalBestEl = mustGet<HTMLSpanElement>('final-best');
 const finalStreakEl = mustGet<HTMLSpanElement>('final-streak');
 const finalShardsEl = mustGet<HTMLSpanElement>('final-shards');
@@ -66,17 +106,28 @@ const shotStripLabel = mustGet<HTMLSpanElement>('shot-strip-label');
 const shotStripCount = mustGet<HTMLSpanElement>('shot-strip-count');
 const shotStripEl = mustGet<HTMLDivElement>('shot-strip');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
+const challengeBtn = mustGet<HTMLButtonElement>('challenge-btn');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
 const shareToast = mustGet<HTMLParagraphElement>('share-toast');
 
 const engine = new OrbitSnapEngine();
 const renderer = new OrbitSnapRenderer(canvas);
+const perfMonitor = new PerformanceMonitor();
+const haptics = new HapticsManager();
+const analytics = new GameplayAnalytics();
 const sound = new SoundEngine(
   engine.stats.muted,
   engine.stats.musicMuted,
   engine.stats.selectedAudioTheme
 );
+
+// Apply detected initial quality profile to renderer & engine
+const initialProfile = perfMonitor.getProfile();
+renderer.setQualityProfile(initialProfile);
+engine.setPerformanceProfile(initialProfile.maxParticles, initialProfile.particleScale);
+haptics.setMuted(engine.stats.muted);
+analytics.startSession();
 
 let lastDisplayedScore = -1;
 let lastDisplayedShards = -1;
@@ -85,14 +136,27 @@ let shardPopTimeout: number | null = null;
 let tierBannerTimeout: number | null = null;
 let skinHintTimeout: number | null = null;
 let shopToastTimeout: number | null = null;
+let analyticsToastTimeout: number | null = null;
+let globalToastTimeout: number | null = null;
 let shopOpen = false;
+let analyticsOpen = false;
+let runStartedFromRetry = false;
+let trackedCurrentRun = false;
 
 const FAIL_LABELS: Record<FailReason, string> = {
+  too_early: 'TOO EARLY',
+  too_late: 'TOO LATE',
   missed: 'LOST IN SPACE',
   blocker: 'BLOCKER IMPACT',
   decay: 'ORBIT COLLAPSED',
   laser: 'LASER IMPACT',
   gravity: 'PULLED INTO VOID',
+};
+
+const FAIL_TIPS: Partial<Record<FailReason, string>> = {
+  too_early: 'Wait a split-second longer for the green launch zone.',
+  too_late: 'Tap a beat sooner as the orb enters the green arc.',
+  decay: 'Orbits collapse after a few seconds — launch before the ring drains!',
 };
 
 const MEDAL_LABELS: Record<Exclude<MedalTier, 'none'>, string> = {
@@ -102,12 +166,21 @@ const MEDAL_LABELS: Record<Exclude<MedalTier, 'none'>, string> = {
   prism: 'PRISM MEDAL',
 };
 
+function showGlobalToast(message: string, isWarn = false): void {
+  globalToast.textContent = message;
+  globalToast.classList.toggle('warn', isWarn);
+  globalToast.classList.remove('hidden');
+  if (globalToastTimeout !== null) window.clearTimeout(globalToastTimeout);
+  globalToastTimeout = window.setTimeout(() => globalToast.classList.add('hidden'), 2800);
+}
+
 function syncAudioIcons(): void {
   const muted = sound.isMuted();
   const musicOff = muted || sound.isMusicMuted();
   iconSoundOn.classList.toggle('hidden', muted);
   iconSoundOff.classList.toggle('hidden', !muted);
   muteBtn.setAttribute('aria-pressed', String(muted));
+  haptics.setMuted(muted);
 
   iconMusicOn.classList.toggle('hidden', musicOff);
   iconMusicOff.classList.toggle('hidden', !musicOff);
@@ -141,12 +214,149 @@ function showShopToast(message: string, isWarn = false): void {
   shopToastTimeout = window.setTimeout(() => shopToast.classList.add('hidden'), 2200);
 }
 
+function showAnalyticsToast(message: string): void {
+  analyticsToast.textContent = message;
+  analyticsToast.classList.remove('hidden');
+  if (analyticsToastTimeout !== null) window.clearTimeout(analyticsToastTimeout);
+  analyticsToastTimeout = window.setTimeout(() => analyticsToast.classList.add('hidden'), 2200);
+}
+
 function setShopOpen(open: boolean): void {
   shopOpen = open;
+  if (open) setAnalyticsOpen(false);
   shopOverlay.classList.toggle('hidden', !open);
   if (open) {
     shopToast.classList.add('hidden');
     renderShopModal();
+  }
+}
+
+function setAnalyticsOpen(open: boolean): void {
+  analyticsOpen = open;
+  if (open) shopOpen = false;
+  shopOverlay.classList.toggle('hidden', !shopOpen);
+  analyticsOverlay.classList.toggle('hidden', !open);
+  if (open) {
+    analyticsToast.classList.add('hidden');
+    renderAnalyticsDashboard();
+  }
+}
+
+function renderAnalyticsDashboard(): void {
+  const s = analytics.getSummary();
+  analyticsOptBtn.textContent = s.enabled ? 'ENABLED' : 'PAUSED';
+  analyticsOptBtn.classList.toggle('equipped', s.enabled);
+  analyticsOptBtn.setAttribute('aria-pressed', String(s.enabled));
+
+  const pct = (v: number): string => `${Math.round(v * 100)}%`;
+  const dur = (sec: number): string => {
+    if (sec < 60) return `${Math.round(sec)}s`;
+    const m = Math.floor(sec / 60);
+    const rem = Math.round(sec % 60);
+    return `${m}m ${rem}s`;
+  };
+
+  const kpis: { label: string; value: string; sub: string; accent?: boolean }[] = [
+    {
+      label: 'FIRST-JUMP SUCCESS',
+      value: s.firstJumpAttempts > 0 ? pct(s.firstJumpSuccessRate) : '—',
+      sub: `${s.firstJumpSuccesses}/${s.firstJumpAttempts} landed`,
+      accent: s.firstJumpSuccessRate >= 0.7,
+    },
+    {
+      label: 'RETRY RATE',
+      value: s.totalRuns > 0 ? pct(s.retryRate) : '—',
+      sub: `${s.retryRuns}/${s.totalRuns} instant retries`,
+    },
+    {
+      label: 'AVG SESSION',
+      value: dur(s.avgSessionSeconds),
+      sub: `${s.sessionsCount} sessions • ${s.avgRunsPerSession.toFixed(1)} runs`,
+    },
+    {
+      label: 'HIGHEST ROUND',
+      value: `R${s.highestRound}`,
+      sub: `Avg score ${s.avgScore.toFixed(1)}`,
+    },
+    {
+      label: 'DAILY PARTICIPATION',
+      value: `${s.dailyRuns} runs`,
+      sub: `${s.dailyParticipationDays} active days (${pct(s.dailyParticipationRate)})`,
+    },
+    {
+      label: 'SHARES & CHALLENGES',
+      value: `${s.sharesCount}`,
+      sub: `${s.challengesCreated} links • ${s.challengeWins} rival wins`,
+    },
+  ];
+
+  analyticsKpiGrid.innerHTML = '';
+  for (const kpi of kpis) {
+    const card = document.createElement('div');
+    card.className = 'kpi-card';
+    const lbl = document.createElement('span');
+    lbl.className = 'kpi-label';
+    lbl.textContent = kpi.label;
+    const val = document.createElement('span');
+    val.className = `kpi-value${kpi.accent ? ' accent' : ''}`;
+    val.textContent = kpi.value;
+    const sub = document.createElement('span');
+    sub.className = 'kpi-sub';
+    sub.textContent = kpi.sub;
+    card.append(lbl, val, sub);
+    analyticsKpiGrid.appendChild(card);
+  }
+
+  // Failure reasons horizontal bar chart
+  const failEntries: [string, number][] = [
+    ['Too Early', s.failReasons.too_early],
+    ['Too Late', s.failReasons.too_late],
+    ['Lost in Space', s.failReasons.missed],
+    ['Blocker', s.failReasons.blocker],
+    ['Orbit Decay', s.failReasons.decay],
+    ['Laser Gate', s.failReasons.laser],
+    ['Gravity Well', s.failReasons.gravity],
+  ];
+  const maxFail = Math.max(1, ...failEntries.map(([, c]) => c));
+  analyticsFailBars.innerHTML = '';
+  for (const [label, count] of failEntries) {
+    const row = document.createElement('div');
+    row.className = 'fail-bar-row';
+    const lbl = document.createElement('span');
+    lbl.className = 'fail-bar-label';
+    lbl.textContent = label;
+    const track = document.createElement('div');
+    track.className = 'fail-bar-track';
+    const fill = document.createElement('div');
+    fill.className = 'fail-bar-fill';
+    fill.style.width = `${Math.round((count / maxFail) * 100)}%`;
+    track.appendChild(fill);
+    const num = document.createElement('span');
+    num.className = 'fail-bar-count';
+    num.textContent = String(count);
+    row.append(lbl, track, num);
+    analyticsFailBars.appendChild(row);
+  }
+
+  // Retention & runtime performance metadata
+  const metas: [string, string][] = [
+    ['Install Day', s.firstSeenDate],
+    ['Active Days', `${s.activeDaysCount}d`],
+    ['D1 Retention', s.d1Retained ? 'YES' : s.daysSinceInstall < 1 ? 'DAY 0' : 'NO'],
+    ['D7 Retention', s.d7Retained ? 'YES' : s.daysSinceInstall < 7 ? `D${s.daysSinceInstall}` : 'NO'],
+    ['Free Saves', `${s.freeRecoveryLandedAfter}/${s.freeRecoveriesTriggered}`],
+    ['FPS / Quality', `${perfMonitor.getEstimatedFps()} • ${perfMonitor.getTier().toUpperCase()}`],
+  ];
+  analyticsMetaRow.innerHTML = '';
+  for (const [k, v] of metas) {
+    const item = document.createElement('div');
+    item.className = 'analytics-meta-item';
+    const keySpan = document.createElement('span');
+    keySpan.textContent = k;
+    const valStrong = document.createElement('strong');
+    valStrong.textContent = v;
+    item.append(keySpan, valStrong);
+    analyticsMetaRow.appendChild(item);
   }
 }
 
@@ -309,18 +519,23 @@ function renderSkinBar(): void {
     skinBar.appendChild(btn);
   }
 
-  // Always show active skin's perk (or Daily fair-play notice) below the skin bar
+  // Always show active skin's perk (or fair-play notice for Daily / Challenge)
   if (skinHintTimeout === null) {
     skinHint.textContent =
-      engine.mode === 'daily'
-        ? `DAILY FAIR PLAY: ${activeSkin.name} visuals • neutral physics`
+      engine.mode === 'daily' || engine.mode === 'challenge'
+        ? `FAIR PLAY: ${activeSkin.name} visuals • equal physics`
         : `${activeSkin.perkTitle}: ${activeSkin.perkDesc}`;
     skinHint.classList.remove('hidden');
   }
 }
 
 function syncUI(snap: GameSnapshot): void {
-  const activeBest = snap.mode === 'daily' ? snap.dailyBestScore : snap.bestScore;
+  const activeBest =
+    snap.mode === 'challenge' && snap.challenge
+      ? snap.challenge.targetScore
+      : snap.mode === 'daily'
+        ? snap.dailyBestScore
+        : snap.bestScore;
   hudBest.textContent = String(activeBest);
 
   if (snap.shards !== lastDisplayedShards) {
@@ -354,9 +569,25 @@ function syncUI(snap: GameSnapshot): void {
   hudScore.classList.toggle('hidden', snap.phase !== 'playing');
   hudScore.classList.toggle('fever', snap.feverActive);
 
+  // Analytics icon visible on title screen; Pause icon visible during gameplay
+  analyticsBtn.classList.toggle('hidden', snap.phase !== 'title');
+  pauseBtn.classList.toggle('hidden', snap.phase !== 'playing');
+  pauseOverlay.classList.toggle('hidden', !(snap.phase === 'playing' && snap.paused));
+
+  // Challenge live comparison HUD pill
+  if (snap.phase === 'playing' && snap.mode === 'challenge' && snap.challenge) {
+    const delta = snap.score - snap.challenge.targetScore;
+    const deltaText = delta > 0 ? `+${delta}` : String(delta);
+    hudChallengePill.textContent = `VS ${snap.challenge.challengerName} • TARGET ${snap.challenge.targetScore} (${deltaText})`;
+    hudChallengePill.classList.remove('hidden');
+  } else {
+    hudChallengePill.classList.add('hidden');
+  }
+
   // Live Ghost Racer pace split indicator
   if (snap.phase === 'playing' && snap.paceDelta !== null && snap.paceLabel) {
-    hudPacePill.textContent = snap.paceLabel;
+    hudPacePill.textContent =
+      snap.ghostKind === 'rival' ? `RIVAL ${snap.paceLabel}` : snap.paceLabel;
     hudPacePill.classList.remove('hidden');
     hudPacePill.classList.toggle('ahead', snap.paceDelta >= -0.05);
     hudPacePill.classList.toggle('behind', snap.paceDelta < -0.05);
@@ -364,8 +595,14 @@ function syncUI(snap: GameSnapshot): void {
     hudPacePill.classList.add('hidden');
   }
 
-  // Onboarding micro-hint on ring 0 only
-  aimHint.classList.toggle('hidden', !(snap.phase === 'playing' && snap.score === 0));
+  // Green aiming hint pill during first 3 successful jumps
+  aimHint.classList.toggle('hidden', !(snap.phase === 'playing' && snap.aimAssistActive && !snap.paused));
+
+  // First-game free recovery indicator
+  recoveryBadge.classList.toggle(
+    'hidden',
+    !(snap.phase === 'playing' && snap.freeRecoveryAvailable && !snap.paused)
+  );
 
   // Round pill
   if (snap.phase === 'playing') {
@@ -377,7 +614,7 @@ function syncUI(snap: GameSnapshot): void {
     tierBanner.classList.add('hidden');
   }
 
-  // Streak / Fever / Shield pill (visible even at streak 0 when starting Shield is active)
+  // Streak / Fever / Shield pill
   if (snap.phase === 'playing' && (snap.streak >= 2 || snap.feverShield)) {
     hudStreakPill.classList.remove('hidden');
     hudStreakPill.classList.toggle('fever', snap.feverActive || snap.feverShield);
@@ -407,19 +644,39 @@ function syncUI(snap: GameSnapshot): void {
     renderSkinBar();
   }
 
-  if (activeBest > 0) {
-    titleBestBadge.classList.remove('hidden');
-    titleBestLabel.textContent = snap.mode === 'daily' ? `DAILY BEST (${snap.dailyDate})` : 'BEST SCORE';
-    titleBestValue.textContent = String(activeBest);
-  } else {
+  if (snap.mode === 'challenge' && snap.challenge) {
+    titleChallengeBanner.classList.remove('hidden');
+    titleChallengeText.textContent = `⚔️ VS ${snap.challenge.challengerName} • BEAT ${snap.challenge.targetScore}`;
     titleBestBadge.classList.add('hidden');
+    tapCtaLabel.textContent = 'TAP TO START CHALLENGE';
+  } else {
+    titleChallengeBanner.classList.add('hidden');
+    tapCtaLabel.textContent = 'TAP ANYWHERE TO PLAY';
+    if (activeBest > 0) {
+      titleBestBadge.classList.remove('hidden');
+      titleBestLabel.textContent =
+        snap.mode === 'daily' ? `DAILY BEST (${snap.dailyDate})` : 'BEST SCORE';
+      titleBestValue.textContent = String(activeBest);
+    } else {
+      titleBestBadge.classList.add('hidden');
+    }
   }
 
   // Game over screen
   gameoverOverlay.classList.toggle('hidden', snap.phase !== 'gameover');
   if (snap.phase === 'gameover') {
-    failReasonEl.textContent = snap.failReason ? FAIL_LABELS[snap.failReason] : 'RUN ENDED';
+    const reason = snap.failReason;
+    failReasonEl.textContent = reason ? FAIL_LABELS[reason] : 'RUN ENDED';
+    const tip = reason ? FAIL_TIPS[reason] : undefined;
+    if (tip) {
+      failTipEl.textContent = tip;
+      failTipEl.classList.remove('hidden');
+    } else {
+      failTipEl.classList.add('hidden');
+    }
+
     finalScoreEl.textContent = String(snap.score);
+    finalBestLabel.textContent = snap.mode === 'challenge' ? 'RIVAL' : 'BEST';
     finalBestEl.textContent = String(activeBest);
     finalStreakEl.textContent = String(snap.maxRunStreak);
     finalShardsEl.textContent = `◆ ${snap.shards}`;
@@ -429,8 +686,35 @@ function syncUI(snap: GameSnapshot): void {
     } else {
       finalRunShardsEl.classList.add('hidden');
     }
-    newBestTag.textContent = snap.mode === 'daily' ? '★ NEW DAILY BEST ★' : '★ NEW BEST ★';
-    newBestTag.classList.toggle('hidden', !snap.isNewBest);
+
+    // Challenge outcome banner & buttons
+    if (snap.mode === 'challenge' && snap.challenge && snap.challengeOutcome) {
+      challengeResultBanner.classList.remove('hidden', 'win', 'tie');
+      if (snap.challengeOutcome === 'win') {
+        challengeResultBanner.classList.add('win');
+        challengeResultTitle.textContent = `🏆 YOU BEAT ${snap.challenge.challengerName}!`;
+      } else if (snap.challengeOutcome === 'tie') {
+        challengeResultBanner.classList.add('tie');
+        challengeResultTitle.textContent = `🤝 TIED WITH ${snap.challenge.challengerName}!`;
+      } else {
+        challengeResultTitle.textContent = `⚔️ ${snap.challenge.challengerName} HELD THE LEAD`;
+      }
+      challengeResultScores.textContent = `YOU ${snap.score}  •  ${snap.challenge.challengerName} ${snap.challenge.targetScore}`;
+      newBestTag.classList.add('hidden');
+      retryBtn.textContent = 'REMATCH RIVAL';
+      menuBtn.textContent = 'EXIT CHALLENGE';
+      challengeBtn.textContent = '⚔️ SEND COUNTER-CHALLENGE';
+      challengeBtn.classList.toggle('hidden', snap.score <= 0);
+    } else {
+      challengeResultBanner.classList.add('hidden');
+      newBestTag.textContent = snap.mode === 'daily' ? '★ NEW DAILY BEST ★' : '★ NEW BEST ★';
+      newBestTag.classList.toggle('hidden', !snap.isNewBest);
+      retryBtn.textContent = 'TAP TO RETRY';
+      menuBtn.textContent = 'SKINS & MODE';
+      challengeBtn.textContent = '⚔️ CHALLENGE FRIEND WITH GHOST';
+      challengeBtn.classList.toggle('hidden', snap.score <= 0);
+    }
+
     retryBtn.disabled = !snap.canRestart;
 
     if (snap.medal !== 'none') {
@@ -444,7 +728,11 @@ function syncUI(snap: GameSnapshot): void {
     if (snap.shotHistory.length > 0) {
       shotStripWrap.classList.remove('hidden');
       shotStripLabel.textContent =
-        snap.mode === 'daily' ? `DAILY ${snap.dailyDate}` : 'RUN LOG';
+        snap.mode === 'daily'
+          ? `DAILY ${snap.dailyDate}`
+          : snap.mode === 'challenge' && snap.challenge
+            ? `VS ${snap.challenge.challengerName}`
+            : 'RUN LOG';
       shotStripLabel.classList.toggle('daily', snap.mode === 'daily');
       const total = snap.shotHistory.length;
       shotStripCount.textContent = `${total} ${total === 1 ? 'EVENT' : 'EVENTS'}`;
@@ -457,28 +745,79 @@ function syncUI(snap: GameSnapshot): void {
   }
 }
 
-function triggerHaptic(pattern: number | number[]): void {
-  if (sound.isMuted()) return;
-  try {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(pattern);
-    }
-  } catch {
-    // Ignore unsupported browsers
+/** Handles incoming web query or native deep-link challenge URLs safely */
+function handleIncomingUrl(rawUrl: string): boolean {
+  const token = extractChallengeTokenFromUrl(rawUrl);
+  if (!token) return false;
+
+  const decoded = decodeChallengeToken(token);
+  if (!decoded.ok) {
+    showGlobalToast(`Invalid challenge link: ${decoded.reason}`, true);
+    return false;
   }
+
+  setShopOpen(false);
+  setAnalyticsOpen(false);
+  trackedCurrentRun = false;
+  runStartedFromRetry = false;
+  engine.startChallenge(decoded.data, 'title');
+  showGlobalToast(`Challenge loaded: Beat ${decoded.data.challengerName}'s ${decoded.data.targetScore}!`);
+  return true;
 }
 
 engine.onEvent((event) => {
   sound.handleEvent(event);
-  if (event.type === 'perfect' || event.type === 'graze') triggerHaptic(12);
+
+  // Native/Web Haptics
+  if (event.type === 'launch') haptics.trigger('launch');
+  else if (event.type === 'snap') haptics.trigger('snap');
+  else if (event.type === 'perfect' || event.type === 'graze') haptics.trigger('perfect');
   else if (
     event.type === 'feverStart' ||
     event.type === 'newBest' ||
     event.type === 'tierUp' ||
     event.type === 'warp'
   ) {
-    triggerHaptic([14, 30, 22]);
-  } else if (event.type === 'crash') triggerHaptic(38);
+    haptics.trigger('milestone');
+  } else if (event.type === 'freeRecovery') {
+    haptics.trigger('recovery');
+  } else if (event.type === 'crash') {
+    haptics.trigger('crash');
+  }
+
+  // Privacy-First Gameplay Analytics hooks
+  if (event.type === 'stateChange' && event.snapshot) {
+    if (event.snapshot.phase === 'playing' && !trackedCurrentRun) {
+      trackedCurrentRun = true;
+      analytics.trackRunStart(event.snapshot.mode, runStartedFromRetry);
+      runStartedFromRetry = false;
+    } else if (event.snapshot.phase === 'title') {
+      trackedCurrentRun = false;
+    }
+  } else if (event.type === 'launch' && event.isFirstJump) {
+    analytics.trackFirstJumpLaunch();
+  } else if (
+    (event.type === 'snap' ||
+      event.type === 'perfect' ||
+      event.type === 'feverStart' ||
+      event.type === 'warp') &&
+    event.isFirstJump
+  ) {
+    analytics.trackFirstJumpLanded();
+  } else if (event.type === 'freeRecovery' && event.failReason) {
+    analytics.trackFreeRecovery(event.failReason);
+  } else if (event.type === 'crash' && event.snapshot && event.failReason) {
+    trackedCurrentRun = false;
+    analytics.trackRunEnd({
+      mode: event.snapshot.mode,
+      score: event.snapshot.score,
+      round: event.snapshot.tier + 1,
+      failReason: event.failReason,
+      challengeOutcome: event.snapshot.challengeOutcome,
+    });
+  } else if (event.type === 'pauseChange') {
+    sound.setPaused(Boolean(event.paused));
+  }
 
   if (event.type === 'tierUp' && typeof event.tier === 'number' && event.tierLabel) {
     showTierBanner(event.tier, event.tierLabel);
@@ -496,9 +835,19 @@ window.addEventListener('click', unlockAudio, { passive: true });
 window.addEventListener('touchend', unlockAudio, { passive: true });
 
 // Unified zero-latency tap input
-function onPrimaryAction(): void {
-  if (shopOpen) return;
+function onPrimaryAction(fromRetryControl = false): void {
+  if (shopOpen || analyticsOpen) return;
   sound.unlock();
+  if (engine.phase === 'gameover') {
+    if (!engine.getSnapshot().canRestart) return;
+    runStartedFromRetry = true;
+    trackedCurrentRun = false;
+    engine.handleTap();
+    return;
+  }
+  if (fromRetryControl) {
+    runStartedFromRetry = true;
+  }
   engine.handleTap();
 }
 
@@ -508,22 +857,121 @@ canvas.addEventListener('pointerdown', (e) => {
   onPrimaryAction();
 });
 
-// Allow tapping anywhere on the gameover backdrop (outside buttons) to retry fast
+// Allow tapping anywhere on the gameover backdrop (outside buttons) to retry instantly
 gameoverOverlay.addEventListener('pointerdown', (e) => {
   if ((e.target as HTMLElement).closest('button')) return;
   e.preventDefault();
-  onPrimaryAction();
+  onPrimaryAction(true);
+});
+
+retryBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (retryBtn.disabled) return;
+  e.preventDefault();
+  onPrimaryAction(true);
 });
 
 retryBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  onPrimaryAction();
+  if (engine.phase === 'gameover') {
+    onPrimaryAction(true);
+  }
 });
 
-musicBtn.addEventListener('pointerdown', (e) => {
+// Pause / Resume handlers
+pauseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+pauseBtn.addEventListener('click', (e) => {
   e.stopPropagation();
+  if (engine.paused) engine.resume();
+  else engine.pause();
 });
 
+resumeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+resumeBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  engine.resume();
+});
+
+pauseRestartBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+pauseRestartBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  runStartedFromRetry = true;
+  trackedCurrentRun = false;
+  engine.resetWorld('playing');
+});
+
+pauseMenuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+pauseMenuBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  trackedCurrentRun = false;
+  engine.resetWorld('title');
+});
+
+pauseOverlay.addEventListener('pointerdown', (e) => {
+  if ((e.target as HTMLElement).closest('button')) return;
+  e.stopPropagation();
+  sound.unlock();
+  engine.resume();
+});
+
+// Analytics Dashboard handlers
+analyticsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+analyticsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setAnalyticsOpen(true);
+});
+
+analyticsCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+analyticsCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setAnalyticsOpen(false);
+});
+
+analyticsOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (e.target === analyticsOverlay) setAnalyticsOpen(false);
+});
+
+analyticsOptBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  analytics.setEnabled(!analytics.isEnabled());
+  renderAnalyticsDashboard();
+  showAnalyticsToast(analytics.isEnabled() ? 'Local telemetry enabled' : 'Telemetry paused');
+});
+
+analyticsExportJsonBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const payload = analytics.exportJson();
+  try {
+    await navigator.clipboard.writeText(payload);
+    showAnalyticsToast('Analytics JSON copied!');
+  } catch {
+    showAnalyticsToast('Export ready in console');
+  }
+});
+
+analyticsExportCsvBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const payload = analytics.exportCsv();
+  try {
+    await navigator.clipboard.writeText(payload);
+    showAnalyticsToast('Analytics CSV copied!');
+  } catch {
+    showAnalyticsToast('Export ready in console');
+  }
+});
+
+analyticsResetBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  analytics.reset();
+  renderAnalyticsDashboard();
+  showAnalyticsToast('Local analytics cleared');
+});
+
+// Audio controls
+musicBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 musicBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   const nextMusicMuted = !sound.isMusicMuted();
@@ -533,10 +981,7 @@ musicBtn.addEventListener('click', (e) => {
   syncAudioIcons();
 });
 
-muteBtn.addEventListener('pointerdown', (e) => {
-  e.stopPropagation();
-});
-
+muteBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 muteBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   const nextMuted = !sound.isMuted();
@@ -546,6 +991,7 @@ muteBtn.addEventListener('click', (e) => {
   syncAudioIcons();
 });
 
+// Mode & Shop controls
 modeEndlessBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 modeEndlessBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -558,6 +1004,12 @@ modeDailyBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.unlock();
   engine.setMode('daily');
+});
+
+titleChallengeExit.addEventListener('pointerdown', (e) => e.stopPropagation());
+titleChallengeExit.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.exitChallenge();
 });
 
 shopOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -575,22 +1027,61 @@ shopCloseBtn.addEventListener('click', (e) => {
 
 shopOverlay.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
-  if (e.target === shopOverlay) {
-    setShopOpen(false);
-  }
+  if (e.target === shopOverlay) setShopOpen(false);
 });
 
 menuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 menuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.unlock();
-  engine.resetWorld('title');
+  if (engine.mode === 'challenge') {
+    engine.exitChallenge();
+  } else {
+    engine.resetWorld('title');
+  }
 });
 
-shareBtn.addEventListener('pointerdown', (e) => {
+// Challenge a Friend with Ghost button
+challengeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+challengeBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
+  const snap = engine.getSnapshot();
+  const token = encodeChallengeToken({
+    seed: snap.runSeed,
+    challengerName: 'FRIEND',
+    score: snap.score,
+    timeline: engine.runGhostTimeline,
+  });
+  const origin =
+    window.location.origin && /^https?:\/\//i.test(window.location.origin)
+      ? window.location.origin
+      : undefined;
+  const { webUrl } = buildChallengeUrls(token, origin);
+  const message = `⚔️ Beat my Orbit Snap ghost!\nScore: ${snap.score} (Round ${snap.tier + 1})\nSame orbits, live ghost race:\n${webUrl}`;
+
+  analytics.trackShare('challenge_link', snap.mode);
+  try {
+    if (navigator.share) {
+      await navigator.share({
+        title: `Orbit Snap Ghost Challenge (${snap.score} pts)`,
+        text: `Beat my Orbit Snap score of ${snap.score} on the exact same course!`,
+        url: webUrl,
+      });
+      return;
+    }
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(message);
+      shareToast.textContent = 'Ghost challenge link copied!';
+      shareToast.classList.remove('hidden');
+      window.setTimeout(() => shareToast.classList.add('hidden'), 2400);
+    }
+  } catch {
+    // Ignore user-cancelled share dialog
+  }
 });
 
+// Share Score Wordle card button
+shareBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 shareBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const snap = engine.getSnapshot();
@@ -598,6 +1089,7 @@ shareBtn.addEventListener('click', async (e) => {
   const title =
     snap.mode === 'daily' ? `Orbit Snap Daily ${snap.dailyDate}` : 'Orbit Snap';
 
+  analytics.trackShare('score_card', snap.mode);
   try {
     if (navigator.share) {
       await navigator.share({ title, text, url: window.location.href });
@@ -616,15 +1108,35 @@ shareBtn.addEventListener('click', async (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'Escape' && shopOpen) {
-    e.preventDefault();
-    setShopOpen(false);
-    return;
+  if (e.code === 'Escape') {
+    if (shopOpen) {
+      e.preventDefault();
+      setShopOpen(false);
+      return;
+    }
+    if (analyticsOpen) {
+      e.preventDefault();
+      setAnalyticsOpen(false);
+      return;
+    }
+    if (engine.phase === 'playing') {
+      e.preventDefault();
+      if (engine.paused) engine.resume();
+      else engine.pause();
+      return;
+    }
   }
-  if (shopOpen) return;
+  if (shopOpen || analyticsOpen) return;
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
     e.preventDefault();
     onPrimaryAction();
+  } else if (e.code === 'KeyR' && engine.phase === 'gameover') {
+    e.preventDefault();
+    onPrimaryAction(true);
+  } else if (e.code === 'KeyP' && engine.phase === 'playing') {
+    e.preventDefault();
+    if (engine.paused) engine.resume();
+    else engine.pause();
   } else if (e.code === 'KeyM') {
     const nextMuted = !sound.isMuted();
     sound.setMuted(nextMuted);
@@ -643,33 +1155,114 @@ window.addEventListener('orientationchange', () => {
   window.setTimeout(() => renderer.resize(), 100);
 });
 
+// Backgrounding, interruptions, and resume (Web + Capacitor Native Android/iOS)
+function handleAppBackground(): void {
+  if (engine.phase === 'playing' && !engine.paused) {
+    engine.pause();
+  }
+  sound.setPaused(true);
+  analytics.pauseSession();
+}
+
+function handleAppForeground(): void {
+  lastFrameTime = performance.now();
+  analytics.resumeSession();
+  if (!engine.paused) {
+    sound.setPaused(false);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) handleAppBackground();
+  else handleAppForeground();
+});
+
+window.addEventListener('blur', () => {
+  if (engine.phase === 'playing' && !engine.paused) {
+    engine.pause();
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  analytics.flushSession();
+});
+
+initNativeBridge({
+  onBackground: handleAppBackground,
+  onForeground: handleAppForeground,
+  onDeepLink: (url) => {
+    handleIncomingUrl(url);
+  },
+  onBackButton: () => {
+    if (shopOpen) {
+      setShopOpen(false);
+      return true;
+    }
+    if (analyticsOpen) {
+      setAnalyticsOpen(false);
+      return true;
+    }
+    if (engine.phase === 'playing') {
+      if (engine.paused) engine.resetWorld('title');
+      else engine.pause();
+      return true;
+    }
+    if (engine.phase === 'gameover') {
+      engine.resetWorld('title');
+      return true;
+    }
+    return false;
+  },
+});
+
+// Check URL query params on startup (?challenge=... or ?analytics=1)
+handleIncomingUrl(window.location.href);
+if (new URLSearchParams(window.location.search).get('analytics') === '1') {
+  setAnalyticsOpen(true);
+}
+
 // Initial UI sync
 syncAudioIcons();
 syncUI(engine.getSnapshot());
 
-// Register PWA Service Worker in production builds
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// Register PWA Service Worker in production web builds (skip inside Capacitor native shell)
+if ('serviceWorker' in navigator && import.meta.env.PROD && window.location.protocol !== 'capacitor:') {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
 
-// Main 60-120fps requestAnimationFrame loop
+// Main adaptive 60fps+ requestAnimationFrame loop
 let lastFrameTime = performance.now();
-
-document.addEventListener('visibilitychange', () => {
-  sound.setPaused(document.hidden);
-  if (!document.hidden) {
-    lastFrameTime = performance.now();
-  }
-});
+let lastAimHintGreen: boolean | null = null;
 
 function frame(now: number): void {
-  const dt = (now - lastFrameTime) / 1000;
+  const dtMs = now - lastFrameTime;
+  const dt = dtMs / 1000;
   lastFrameTime = now;
+
+  // Adaptive quality monitor for low-end & mid-range Android devices
+  if (perfMonitor.recordFrame(dtMs)) {
+    const nextProfile = perfMonitor.getProfile();
+    renderer.setQualityProfile(nextProfile);
+    engine.setPerformanceProfile(nextProfile.maxParticles, nextProfile.particleScale);
+  }
 
   engine.update(dt);
   renderer.render(engine);
+
+  // Sync live green aim pill text with orb alignment during first 3 jumps (zero unnecessary DOM writes)
+  if (engine.phase === 'playing' && !engine.paused && engine.successfulJumps < 3) {
+    const aligned = engine.getAimAssistInfo().aligned;
+    if (aligned !== lastAimHintGreen) {
+      lastAimHintGreen = aligned;
+      aimHint.textContent = aligned ? 'TAP NOW! ⚡' : 'WAIT FOR GREEN...';
+      aimHint.classList.toggle('green', aligned);
+    }
+  } else if (lastAimHintGreen !== null) {
+    lastAimHintGreen = null;
+    aimHint.classList.remove('green');
+  }
 
   requestAnimationFrame(frame);
 }

@@ -26,6 +26,8 @@ function makeDefaultStats(): PersistentStats {
     selectedAudioTheme: 'synthwave',
     muted: false,
     musicMuted: false,
+    onboardingCompleted: false,
+    firstRunRecoveryUsed: false,
   };
 }
 
@@ -110,6 +112,15 @@ function sanitizeStats(
     muted: preserveMuteFlags && typeof parsed.muted === 'boolean' ? parsed.muted : false,
     musicMuted:
       preserveMuteFlags && typeof parsed.musicMuted === 'boolean' ? parsed.musicMuted : false,
+    onboardingCompleted:
+      typeof parsed.onboardingCompleted === 'boolean'
+        ? parsed.onboardingCompleted
+        : (typeof parsed.bestScore === 'number' && parsed.bestScore > 0) ||
+          (typeof parsed.totalRuns === 'number' && parsed.totalRuns > 1),
+    firstRunRecoveryUsed:
+      typeof parsed.firstRunRecoveryUsed === 'boolean'
+        ? parsed.firstRunRecoveryUsed
+        : (typeof parsed.totalRuns === 'number' && parsed.totalRuns > 0),
   };
 }
 

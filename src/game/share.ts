@@ -50,16 +50,26 @@ export function formatShotGrid(
   return [...headRows, `… (+${omitted} more)`, ...tailRows].join('\n');
 }
 
-/** Builds a clean multi-line Wordle-style share card for Daily Challenge and Endless runs */
+/** Builds a clean multi-line Wordle-style share card for Daily Challenge, Friend Challenge, and Endless runs */
 export function formatShareCard(snap: GameSnapshot): string {
   const header =
     snap.mode === 'daily'
       ? `Orbit Snap Daily ${snap.dailyDate}`
-      : 'Orbit Snap Endless';
+      : snap.mode === 'challenge' && snap.challenge
+        ? `Orbit Snap VS ${snap.challenge.challengerName}`
+        : 'Orbit Snap Endless';
 
   const medalText = MEDAL_SHARE_LABEL[snap.medal];
+  const challengeResult =
+    snap.mode === 'challenge' && snap.challenge
+      ? snap.challengeOutcome === 'win'
+        ? `🏆 Won (${snap.score} vs ${snap.challenge.targetScore})`
+        : snap.challengeOutcome === 'tie'
+          ? `🤝 Tied (${snap.score} vs ${snap.challenge.targetScore})`
+          : `⚔️ ${snap.score} vs ${snap.challenge.targetScore}`
+      : '';
   const summaryParts = [
-    `Score: ${snap.score}`,
+    ...(challengeResult ? [challengeResult] : [`Score: ${snap.score}`]),
     ...(medalText ? [medalText] : []),
     `Round ${snap.tier + 1}`,
   ];

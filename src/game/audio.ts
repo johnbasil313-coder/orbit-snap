@@ -693,6 +693,9 @@ export class SoundEngine {
       case 'shieldSave':
         this.playShieldSave();
         break;
+      case 'freeRecovery':
+        this.playFreeRecovery();
+        break;
       case 'newBest':
         this.playNewBest();
         break;
@@ -784,6 +787,13 @@ export class SoundEngine {
       src.start(now);
       src.stop(now + 0.13);
     }
+  }
+
+  private playFreeRecovery(): void {
+    // Warm, uplifting emerald safety-net chime
+    this.playTone(392.0, 523.25, 0.16, 'triangle', 0.24);
+    this.playTone(523.25, 659.25, 0.2, 'sine', 0.2, 0.06);
+    this.playTone(783.99, 783.99, 0.22, 'sine', 0.16, 0.12);
   }
 
   private playSnap(): void {
