@@ -6,6 +6,11 @@ import {
   BULLET_TIME_DURATION,
   BULLET_TIME_SCALE,
   BULLET_TIME_ZOOM,
+  CHRONO_COLOR,
+  CHRONO_COOLDOWN_JUMPS,
+  CHRONO_DURATION_JUMPS,
+  CHRONO_ORBIT_SPEED_MULT,
+  CHRONO_SPAWN_CHANCE,
   FEVER_CAPTURE_MULTIPLIER,
   FEVER_COLOR,
   GAMEOVER_LOCKOUT_SECONDS,
@@ -19,7 +24,9 @@ import {
   MAX_PARTICLES,
   ORB_RADIUS,
   OUT_OF_BOUNDS_X,
+  RESUME_INPUT_GUARD_SECONDS,
   SNAP_EASE_DURATION,
+  START_INPUT_GUARD_SECONDS,
   TURBO_RING_COLOR,
   WARP_RING_COLOR,
   createSeededRngFromString,
@@ -37,6 +44,7 @@ import {
   clamp,
   closestPointOnSegment,
   computePerfectLaunchAngle,
+  createChronoCrystalBetween,
   createGravityWellBetween,
   createLaserGateBetween,
   evaluateLaunchTiming,
@@ -51,11 +59,19 @@ import {
   segmentToHorizontalSegmentDistance,
   upgradeRingForScore,
 } from './math';
-import { loadStats, saveStats } from './storage';
+import {
+  insertLeaderboardEntry,
+  loadStats,
+  makeDefaultStats,
+  pruneDailyTopMap,
+  saveStats,
+} from './storage';
 import type {
   AimAssistInfo,
+  AssistReason,
   AudioThemeId,
   ChallengeData,
+  ChronoCrystal,
   EnergyShard,
   FailReason,
   FloatingText,
@@ -68,6 +84,7 @@ import type {
   GravityWell,
   LaserGate,
   LaunchTimingFeedback,
+  LeaderboardEntry,
   Orb,
   OrbSkinId,
   Palette,
@@ -75,6 +92,7 @@ import type {
   PersistentStats,
   Ring,
   Shockwave,
+  ShootingStar,
   ShotOutcome,
   SkinPerks,
   Star,
@@ -86,9 +104,15 @@ export type EventListener = (event: GameEvent) => void;
 
 export interface EngineOptions {
   rng?: () => number;
+  /** Optional dedicated RNG for Endless pickup spawns (never touches seeded course RNG) */
+  pickupRng?: () => number;
   persist?: boolean;
-  /** Enables first-game one-time free recovery (defaults to true in persisted production runs) */
+  /** Enables first-game one-time Endless free recovery (defaults to true in persisted production runs) */
   enableFirstRunRecovery?: boolean;
+  /** Enables post-start/retry input guard to prevent double-tap deaths (defaults to true in persisted runs) */
+  enableStartInputGuard?: boolean;
+  /** Custom start/retry guard duration in seconds (defaults to START_INPUT_GUARD_SECONDS = 0.40s) */
+  startInputGuardSeconds?: number;
 }
 
 export function createCourseRng(seed: string): () => number {
@@ -112,6 +136,7 @@ export class OrbitSnapEngine {
   public mode: GameMode = 'endless';
   public rings: Ring[] = [];
   public shards: EnergyShard[] = [];
+  public chronoCrystals: ChronoCrystal[] = [];
   public laserGates: LaserGate[] = [];
   public gravityWells: GravityWell[] = [];
   public particles: Particle[] = [];
@@ -119,6 +144,7 @@ export class OrbitSnapEngine {
   public warpBeams: WarpBeam[] = [];
   public floatingTexts: FloatingText[] = [];
   public stars: Star[] = [];
+  public shootingStars: ShootingStar[] = [];
   public orb!: Orb;
 
   public currentRingIndex = 0;
@@ -132,7 +158,9 @@ export class OrbitSnapEngine {
   public feverShield = false;
   public isNewBest = false;
   public runStartBestScore = 0;
+  public runRank: 1 | 2 | 3 | null = null;
   public failReason: FailReason | null = null;
+  public wasAlmostMiss = false;
   public lastLaunchTiming: LaunchTimingFeedback | null = null;
   public freeRecoveryAvailable = false;
   public freeRecoveryUsedThisRun = false;
@@ -143,6 +171,24 @@ export class OrbitSnapEngine {
   public runGhostTimeline: GhostPoint[] = [];
   public activeGhostTimeline: GhostPoint[] = [];
   public paceDelta: number | null = null;
+
+  /** Alpha 1.1 Chrono Crystal state (Endless Round 2+ only) */
+  public chronoJumpsRemaining = 0;
+  public chronoCollectedCount = 0;
+  private chronoPendingLand = false;
+  private chronoTrackingActive = false;
+  private chronoJumpsSincePickup = 0;
+  private lastChronoSpawnRingIndex = -999;
+
+  /** Personal-best chase threshold flags (prevent duplicate alerts on skipped thresholds) */
+  private pbCueFiveFired = false;
+  private pbCueOneFired = false;
+  private pbCueNewBestFired = false;
+
+  /** Input anti-double-tap & post-resume guards */
+  public startGuardTimer = 0;
+  public resumeGuardTimer = 0;
+  private lastLaunchAlmost = false;
 
   public maxParticles = MAX_PARTICLES;
   public particleScale = 1.0;
@@ -165,42 +211,30 @@ export class OrbitSnapEngine {
   public stats: PersistentStats;
 
   private hasCustomRng: boolean;
+  private customPickupRng?: () => number;
   private enableFirstRunRecovery: boolean;
+  private enableStartInputGuard: boolean;
+  private startInputGuardSeconds: number;
   private baseRng: () => number;
   private rng: () => number;
+  private pickupRng: () => number;
   private persist: boolean;
   private nextRingId = 1;
   private decayWarnTick = -1;
+  private shootingStarCooldown = 6.5;
   private listeners = new Set<EventListener>();
 
   constructor(options: EngineOptions = {}) {
     this.hasCustomRng = typeof options.rng === 'function';
+    this.customPickupRng = options.pickupRng;
     this.baseRng = options.rng ?? Math.random;
     this.rng = this.baseRng;
+    this.pickupRng = options.pickupRng ?? createSeededRngFromString('orbit-snap-pickup-init');
     this.persist = options.persist ?? true;
     this.enableFirstRunRecovery = options.enableFirstRunRecovery ?? this.persist;
-    this.stats = this.persist
-      ? loadStats()
-      : {
-          bestScore: 0,
-          dailyBestScore: 0,
-          dailyDate: getTodayDateString(),
-          bestStreak: 0,
-          totalRuns: 0,
-          totalPerfects: 0,
-          shards: 0,
-          bestGhost: [],
-          dailyBestGhost: [],
-          selectedSkin: 'pulse',
-          ownedTrails: ['ribbon'],
-          selectedTrail: 'ribbon',
-          ownedAudioThemes: ['synthwave'],
-          selectedAudioTheme: 'synthwave',
-          muted: false,
-          musicMuted: false,
-          onboardingCompleted: false,
-          firstRunRecoveryUsed: false,
-        };
+    this.enableStartInputGuard = options.enableStartInputGuard ?? this.persist;
+    this.startInputGuardSeconds = options.startInputGuardSeconds ?? START_INPUT_GUARD_SECONDS;
+    this.stats = this.persist ? loadStats() : makeDefaultStats();
 
     this.initStars();
     this.resetWorld('title');
@@ -233,6 +267,21 @@ export class OrbitSnapEngine {
     return 'loss';
   }
 
+  public getAssistReasons(): AssistReason[] {
+    const reasons: AssistReason[] = [];
+    if (this.freeRecoveryUsedThisRun) reasons.push('recovery');
+    if (this.chronoCollectedCount > 0) reasons.push('chrono');
+    return reasons;
+  }
+
+  public getPbRemaining(): number | null {
+    if (this.mode === 'challenge' || this.runStartBestScore <= 0 || this.isNewBest) {
+      return null;
+    }
+    const rem = this.runStartBestScore - this.score;
+    return rem >= 1 && rem <= 5 ? rem : null;
+  }
+
   public getSnapshot(): GameSnapshot {
     const ghostKind: 'best' | 'rival' | null =
       this.activeGhostTimeline.length >= 2
@@ -240,6 +289,10 @@ export class OrbitSnapEngine {
           ? 'rival'
           : 'best'
         : null;
+    const assistReasons = this.getAssistReasons();
+    const todayDailyTop = (this.stats.dailyTopByDate[this.stats.dailyDate] ?? []).map((e) => ({
+      ...e,
+    }));
     return {
       phase: this.phase,
       paused: this.paused,
@@ -252,17 +305,29 @@ export class OrbitSnapEngine {
       shards: this.stats.shards,
       runShards: this.runShards,
       score: this.score,
+      runElapsed: this.runElapsed,
       tier: this.tier,
       tierLabel: getTierLabel(this.tier),
       bestScore: this.stats.bestScore,
       dailyBestScore: this.stats.dailyBestScore,
+      runStartBestScore: this.runStartBestScore,
+      pbRemaining: this.getPbRemaining(),
       isNewBest: this.isNewBest,
+      runRank: this.runRank,
+      topEndless: this.stats.topEndless.map((e) => ({ ...e })),
+      todayDailyTop,
       streak: this.streak,
       maxRunStreak: this.maxRunStreak,
       feverActive: this.feverActive,
       feverShield: this.feverShield,
+      chronoJumpsRemaining: this.chronoJumpsRemaining,
+      chronoActive: this.chronoJumpsRemaining > 0,
+      chronoCollectedCount: this.chronoCollectedCount,
+      runAssisted: assistReasons.length > 0,
+      assistReasons,
       medal: getMedalForScore(this.score),
       failReason: this.failReason,
+      wasAlmostMiss: this.wasAlmostMiss,
       lastLaunchTiming: this.lastLaunchTiming,
       successfulJumps: this.successfulJumps,
       tutorialActive:
@@ -278,6 +343,8 @@ export class OrbitSnapEngine {
       challengeOutcome: this.getChallengeOutcome(),
       paletteName: this.palette.name,
       canRestart: this.phase === 'gameover' && this.gameOverTimer >= GAMEOVER_LOCKOUT_SECONDS,
+      startGuardActive: this.startGuardTimer > 0 || this.resumeGuardTimer > 0,
+      pbCuesAudioHaptics: this.stats.pbCuesAudioHaptics,
     };
   }
 
@@ -295,6 +362,8 @@ export class OrbitSnapEngine {
   public resume(): void {
     if (!this.paused) return;
     this.paused = false;
+    // Brief post-resume launch guard ensures tapping/pressing resume never fires the orb
+    this.resumeGuardTimer = Math.max(this.resumeGuardTimer, RESUME_INPUT_GUARD_SECONDS);
     this.emit({ type: 'pauseChange', paused: false, snapshot: this.getSnapshot() });
   }
 
@@ -334,7 +403,9 @@ export class OrbitSnapEngine {
     return { ok: true, bought: true };
   }
 
-  public buyOrEquipAudioTheme(id: AudioThemeId): { ok: boolean; bought: boolean; reason?: string } {
+  public buyOrEquipAudioTheme(
+    id: AudioThemeId
+  ): { ok: boolean; bought: boolean; reason?: string } {
     const def = getAudioThemeDef(id);
     if (this.stats.ownedAudioThemes.includes(id)) {
       this.stats.selectedAudioTheme = id;
@@ -361,6 +432,15 @@ export class OrbitSnapEngine {
     this.mode = mode;
     this.paused = false;
     this.resetWorld(this.phase === 'gameover' ? 'title' : this.phase);
+  }
+
+  public startRunInMode(mode: 'endless' | 'daily'): void {
+    this.activeChallenge = null;
+    this.mode = mode;
+    this.paused = false;
+    this.stats.totalRuns += 1;
+    if (this.persist) saveStats(this.stats);
+    this.resetWorld('playing');
   }
 
   public selectSkin(skin: OrbSkinId): boolean {
@@ -391,25 +471,42 @@ export class OrbitSnapEngine {
     if (this.persist) saveStats(this.stats);
   }
 
+  public setPbCuesAudioHaptics(enabled: boolean): void {
+    this.stats.pbCuesAudioHaptics = enabled;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+  }
+
   private initStars(): void {
     this.stars = [];
-    for (let i = 0; i < 64; i++) {
-      this.stars.push({
-        x: this.baseRng(),
-        y: this.baseRng(),
-        size: 0.9 + this.baseRng() * 1.9,
-        depth: 0.14 + this.baseRng() * 0.45,
-        alpha: 0.18 + this.baseRng() * 0.55,
-      });
-    }
+    const layerConfig: readonly { count: number; minSize: number; maxSize: number; minDepth: number; maxDepth: number; minAlpha: number; maxAlpha: number; tints: readonly string[] }[] = [
+      { count: 38, minSize: 0.65, maxSize: 1.15, minDepth: 0.08, maxDepth: 0.16, minAlpha: 0.14, maxAlpha: 0.34, tints: ['#c8dcff', '#e4e9ff', '#b8f0ff'] },
+      { count: 28, minSize: 1.1, maxSize: 1.75, minDepth: 0.2, maxDepth: 0.36, minAlpha: 0.26, maxAlpha: 0.54, tints: ['#d8f6ff', '#f2e8ff', '#fff0d6'] },
+      { count: 14, minSize: 1.65, maxSize: 2.35, minDepth: 0.42, maxDepth: 0.62, minAlpha: 0.44, maxAlpha: 0.78, tints: ['#ffffff', '#cceeff', '#ffe8f8'] },
+    ];
+    layerConfig.forEach((cfg, idx) => {
+      const layer = idx as 0 | 1 | 2;
+      for (let i = 0; i < cfg.count; i++) {
+        const tint = cfg.tints[Math.floor(this.baseRng() * cfg.tints.length)] ?? '#d8f6ff';
+        this.stars.push({
+          x: this.baseRng(),
+          y: this.baseRng(),
+          size: lerp(cfg.minSize, cfg.maxSize, this.baseRng()),
+          depth: lerp(cfg.minDepth, cfg.maxDepth, this.baseRng()),
+          alpha: lerp(cfg.minAlpha, cfg.maxAlpha, this.baseRng()),
+          layer,
+          tint,
+        });
+      }
+    });
   }
 
   public resetWorld(nextPhase: GamePhase): void {
-    // Refresh daily date rollover cleanly
+    // Refresh daily date rollover cleanly while preserving per-date Top 3 history
     const today = getTodayDateString();
     if (this.stats.dailyDate !== today) {
       this.stats.dailyDate = today;
-      this.stats.dailyBestScore = 0;
+      this.stats.dailyBestScore = this.stats.dailyTopByDate[today]?.[0]?.score ?? 0;
       this.stats.dailyBestGhost = [];
       if (this.persist) saveStats(this.stats);
     }
@@ -426,10 +523,15 @@ export class OrbitSnapEngine {
       this.rng = this.hasCustomRng ? this.baseRng : createCourseRng(this.runSeed);
     }
 
+    // Separate pickup PRNG so Chrono Crystal spawns NEVER alter the seeded course RNG
+    this.pickupRng =
+      this.customPickupRng ?? createSeededRngFromString(`orbit-snap-pickup-${this.runSeed}`);
+
     this.phase = nextPhase;
     this.paused = false;
     this.rings = [];
     this.shards = [];
+    this.chronoCrystals = [];
     this.laserGates = [];
     this.gravityWells = [];
     this.particles = [];
@@ -449,8 +551,22 @@ export class OrbitSnapEngine {
     this.feverShield = this.getActivePerks().startWithShield;
     this.isNewBest = false;
     this.runStartBestScore = this.getActiveBestScore();
+    this.runRank = null;
+    this.pbCueFiveFired = false;
+    this.pbCueOneFired = false;
+    this.pbCueNewBestFired = false;
+
+    this.chronoJumpsRemaining = 0;
+    this.chronoCollectedCount = 0;
+    this.chronoPendingLand = false;
+    this.chronoTrackingActive = false;
+    this.chronoJumpsSincePickup = 0;
+    this.lastChronoSpawnRingIndex = -999;
+
     this.failReason = null;
+    this.wasAlmostMiss = false;
     this.lastLaunchTiming = null;
+    this.lastLaunchAlmost = false;
     this.freeRecoveryUsedThisRun = false;
     this.freeRecoveryAvailable =
       this.enableFirstRunRecovery &&
@@ -478,6 +594,11 @@ export class OrbitSnapEngine {
     this.grazeEdgeFlash = 0;
     this.decayWarnTick = -1;
     this.palette = getPaletteForScore(0);
+
+    // Arm start/retry anti-double-tap guard whenever entering active play
+    this.startGuardTimer =
+      nextPhase === 'playing' && this.enableStartInputGuard ? this.startInputGuardSeconds : 0;
+    this.resumeGuardTimer = 0;
 
     const startDiff = getDifficultyForIndex(0, 0);
     const startRing: Ring = {
@@ -543,6 +664,7 @@ export class OrbitSnapEngine {
       snapDuration: SNAP_EASE_DURATION,
       enteredRingId: null,
       minDistToEnteredRing: Number.POSITIVE_INFINITY,
+      minFlightDistToNext: Number.POSITIVE_INFINITY,
       grazedIds: new Set<number>(),
       trail: [],
       alive: true,
@@ -554,6 +676,43 @@ export class OrbitSnapEngine {
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
   }
 
+  private maybeSpawnChronoCrystal(
+    prevRing: Ring,
+    nextRing: Ring,
+    hasLaserGate: boolean,
+    hasShard: boolean
+  ): void {
+    // Strictly Endless Round 2+ only; never in Daily or Friend Challenge
+    if (this.mode !== 'endless') return;
+    if (getTierForScore(this.score) < 1) return;
+    if (hasLaserGate) return;
+    if (this.chronoJumpsRemaining > 0) return;
+    if (this.chronoCrystals.some((c) => !c.collected)) return;
+    if (nextRing.index - this.lastChronoSpawnRingIndex < CHRONO_COOLDOWN_JUMPS) return;
+
+    if (this.pickupRng() < CHRONO_SPAWN_CHANCE) {
+      const crystal = createChronoCrystalBetween(
+        prevRing,
+        nextRing,
+        nextRing.id * 100 + 7,
+        this.pickupRng
+      );
+      if (crystal) {
+        // Avoid overlapping a shard on the exact same spot
+        if (hasShard) {
+          crystal.y -= 18;
+        }
+        this.chronoCrystals.push(crystal);
+        this.lastChronoSpawnRingIndex = nextRing.index;
+        this.emit({
+          type: 'chronoSpawn',
+          ringIndex: nextRing.index,
+          tier: this.tier,
+        });
+      }
+    }
+  }
+
   private spawnNextRing(): void {
     const prev = this.rings[this.rings.length - 1];
     const generated = generateNextRing(prev, this.nextRingId++, this.rng, this.score);
@@ -561,6 +720,12 @@ export class OrbitSnapEngine {
     if (generated.shard) this.shards.push(generated.shard);
     if (generated.laserGate) this.laserGates.push(generated.laserGate);
     if (generated.gravityWell) this.gravityWells.push(generated.gravityWell);
+    this.maybeSpawnChronoCrystal(
+      prev,
+      generated.ring,
+      Boolean(generated.laserGate),
+      Boolean(generated.shard)
+    );
   }
 
   public getCurrentRing(): Ring {
@@ -653,6 +818,7 @@ export class OrbitSnapEngine {
     if (this.phase === 'title') {
       this.phase = 'playing';
       this.stats.totalRuns += 1;
+      this.startGuardTimer = this.enableStartInputGuard ? this.startInputGuardSeconds : 0;
       if (this.persist) saveStats(this.stats);
       this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
       return;
@@ -664,6 +830,11 @@ export class OrbitSnapEngine {
         if (this.persist) saveStats(this.stats);
         this.resetWorld('playing');
       }
+      return;
+    }
+
+    // Prevent accidental double-tap launch right after start/retry or resume
+    if (this.startGuardTimer > 0 || this.resumeGuardTimer > 0) {
       return;
     }
 
@@ -679,7 +850,7 @@ export class OrbitSnapEngine {
     const perks = this.getActivePerks();
     const launchSpeed = LAUNCH_SPEED * perks.launchSpeedMult;
 
-    // Classify exact launch timing (ON TARGET / TOO EARLY / TOO LATE / OFF AXIS)
+    // Classify exact launch timing (ON TARGET / TOO EARLY / TOO LATE / OFF AXIS + ALMOST)
     if (next) {
       const captureMult =
         (this.feverActive || this.feverShield
@@ -696,11 +867,13 @@ export class OrbitSnapEngine {
         next.radius * captureMult
       );
       this.lastLaunchTiming = evalRes.timing;
+      this.lastLaunchAlmost = evalRes.almostMiss;
       if (evalRes.timing === 'too_early' || evalRes.timing === 'too_late') {
         this.emit({ type: 'timingFeedback', timing: evalRes.timing });
       }
     } else {
       this.lastLaunchTiming = null;
+      this.lastLaunchAlmost = false;
     }
 
     const launchOrigin = getOrbitPosition(ring.x, ring.y, ring.radius, this.orb.angle);
@@ -711,18 +884,33 @@ export class OrbitSnapEngine {
     this.orb.vy = tangent.y * launchSpeed;
     this.orb.enteredRingId = null;
     this.orb.minDistToEnteredRing = Number.POSITIVE_INFINITY;
+    this.orb.minFlightDistToNext = Number.POSITIVE_INFINITY;
     this.orb.grazedIds.clear();
     this.decayWarnTick = -1;
 
     const color = this.feverActive ? FEVER_COLOR : this.palette.primary;
     this.spawnParticles(this.orb.x, this.orb.y, 10, color, 80, 210, -tangent.x, -tangent.y, 0.9);
-    this.emit({ type: 'launch', isFirstJump: this.successfulJumps === 0, ringIndex: ring.index });
+    this.emit({
+      type: 'launch',
+      isFirstJump: this.successfulJumps === 0,
+      ringIndex: ring.index,
+      timing: this.lastLaunchTiming ?? undefined,
+    });
   }
 
   public update(rawDt: number): void {
     if (this.paused) return;
     const dt = clamp(rawDt, 0, 0.05);
     this.elapsed += dt;
+
+    if (this.startGuardTimer > 0) {
+      this.startGuardTimer = Math.max(0, this.startGuardTimer - dt);
+    }
+    if (this.resumeGuardTimer > 0) {
+      this.resumeGuardTimer = Math.max(0, this.resumeGuardTimer - dt);
+    }
+
+    this.updateShootingStars(dt);
 
     if (this.flashAlpha > 0) {
       this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
@@ -769,6 +957,11 @@ export class OrbitSnapEngine {
         shard.pulsePhase += simDt * 4.5;
       }
     }
+    for (const crystal of this.chronoCrystals) {
+      if (!crystal.collected) {
+        crystal.pulsePhase += simDt * 3.8;
+      }
+    }
 
     if (this.orb.alive) {
       if (this.orb.mode === 'orbit') {
@@ -785,6 +978,34 @@ export class OrbitSnapEngine {
 
     const camLerp = 1 - Math.exp(-7.5 * dt);
     this.cameraY = lerp(this.cameraY, this.targetCameraY, camLerp);
+  }
+
+  private updateShootingStars(dt: number): void {
+    for (let i = this.shootingStars.length - 1; i >= 0; i--) {
+      const s = this.shootingStars[i];
+      s.age += dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (s.age >= s.maxAge) {
+        this.shootingStars.splice(i, 1);
+      }
+    }
+
+    this.shootingStarCooldown -= dt;
+    if (this.shootingStarCooldown <= 0 && this.shootingStars.length === 0) {
+      // Spawn a rare, subtle shooting star near the upper/outer sky (away from center aiming zone)
+      const fromLeft = this.baseRng() < 0.5;
+      this.shootingStars.push({
+        x: fromLeft ? 0.05 + this.baseRng() * 0.25 : 0.7 + this.baseRng() * 0.25,
+        y: 0.06 + this.baseRng() * 0.28,
+        vx: (fromLeft ? 1 : -1) * (0.42 + this.baseRng() * 0.22),
+        vy: 0.16 + this.baseRng() * 0.14,
+        length: 44 + this.baseRng() * 28,
+        age: 0,
+        maxAge: 0.55 + this.baseRng() * 0.28,
+      });
+      this.shootingStarCooldown = 7 + this.baseRng() * 9;
+    }
   }
 
   private advanceBulletTime(dt: number): void {
@@ -866,6 +1087,12 @@ export class OrbitSnapEngine {
     const ring = this.getCurrentRing();
     const speedFactor = this.phase === 'title' ? 0.72 : 1;
 
+    // Chrono Crystal slows orbital rotation by 30% (0.70x) without stacking with Bullet-Time Graze
+    const chronoFactor =
+      this.phase === 'playing' && this.chronoJumpsRemaining > 0 && this.bulletTimeTimer <= 0
+        ? CHRONO_ORBIT_SPEED_MULT
+        : 1;
+
     // Glitch ring telegraphed spin reversal during active play
     if (this.phase === 'playing' && ring.kind === 'glitch' && ring.flipInterval > 0) {
       ring.flipTimer -= dt;
@@ -893,7 +1120,7 @@ export class OrbitSnapEngine {
       }
     }
 
-    this.orb.angle += ring.angularSpeed * ring.direction * speedFactor * dt;
+    this.orb.angle += ring.angularSpeed * ring.direction * speedFactor * chronoFactor * dt;
 
     let displayRadius = ring.radius;
     if (this.orb.snapTimer < this.orb.snapDuration) {
@@ -932,7 +1159,7 @@ export class OrbitSnapEngine {
     const bonus = this.feverActive ? base * 2 : base;
     this.addScore(bonus);
 
-    // Bullet-Time Graze: smooth 0.35x slow-motion pulse + radial edge flash
+    // Bullet-Time Graze: smooth 0.35x slow-motion pulse + radial edge flash (never stacks with Chrono)
     this.bulletTimeTimer = BULLET_TIME_DURATION;
     this.timeScale = BULLET_TIME_SCALE;
     this.grazeEdgeFlash = 1;
@@ -989,6 +1216,22 @@ export class OrbitSnapEngine {
     const nextX = prevX + this.orb.vx * dt;
     const nextY = prevY + this.orb.vy * dt;
 
+    // Track closest approach to immediate next ring for accurate ALMOST miss feedback
+    const immediateNext = this.getNextRing();
+    if (immediateNext) {
+      const approach = closestPointOnSegment(
+        prevX,
+        prevY,
+        nextX,
+        nextY,
+        immediateNext.x,
+        immediateNext.y
+      );
+      if (approach.dist < this.orb.minFlightDistToNext) {
+        this.orb.minFlightDistToNext = approach.dist;
+      }
+    }
+
     // 1. Energy Shards
     for (const shard of this.shards) {
       if (shard.collected) continue;
@@ -1015,14 +1258,67 @@ export class OrbitSnapEngine {
           x: shard.x,
           y: shard.y - 12,
           vy: -58,
-          text: `+1 ◆`,
+          text: '+1 ◆',
           subtext: `+${bonus} PTS`,
           color: '#ffe156',
           scale: 1.08,
           age: 0,
           maxAge: 0.88,
         });
-        this.emit({ type: 'shard', score: this.score, snapshot: this.getSnapshot() });
+        this.emit({
+          type: 'shard',
+          score: this.score,
+          shardAmount: 1,
+          shardSource: 'midflight',
+          snapshot: this.getSnapshot(),
+        });
+      }
+    }
+
+    // 1b. Chrono Crystals (Endless Round 2+ only — slows orbital rotation 30% for next 3 successful jumps)
+    for (const crystal of this.chronoCrystals) {
+      if (crystal.collected) continue;
+      const seg = closestPointOnSegment(prevX, prevY, nextX, nextY, crystal.x, crystal.y);
+      if (seg.dist <= this.orb.radius + crystal.radius + 6) {
+        crystal.collected = true;
+        this.chronoJumpsRemaining = CHRONO_DURATION_JUMPS;
+        this.chronoPendingLand = true;
+        this.chronoCollectedCount += 1;
+        this.chronoTrackingActive = true;
+        this.chronoJumpsSincePickup = 0;
+        this.lastChronoSpawnRingIndex = Math.max(
+          this.lastChronoSpawnRingIndex,
+          crystal.ringIndex
+        );
+        this.spawnParticles(crystal.x, crystal.y, 20, CHRONO_COLOR, 75, 220);
+        this.shockwaves.push({
+          x: crystal.x,
+          y: crystal.y,
+          radius: 6,
+          maxRadius: 54,
+          color: CHRONO_COLOR,
+          lineWidth: 2.5,
+          age: 0,
+          maxAge: 0.38,
+        });
+        this.floatingTexts.push({
+          x: crystal.x,
+          y: crystal.y - 14,
+          vy: -54,
+          text: 'CHRONO ❄',
+          subtext: '3 SLOW ORBITS',
+          color: CHRONO_COLOR,
+          scale: 1.08,
+          age: 0,
+          maxAge: 0.95,
+        });
+        this.emit({
+          type: 'chronoCollect',
+          ringIndex: crystal.ringIndex,
+          tier: this.tier,
+          score: this.score,
+          snapshot: this.getSnapshot(),
+        });
       }
     }
 
@@ -1194,7 +1490,7 @@ export class OrbitSnapEngine {
     this.orb.x = nextX;
     this.orb.y = nextY;
 
-    // 6. Out-of-bounds failure check (with accurate TOO EARLY / TOO LATE classification)
+    // 6. Out-of-bounds failure check (with accurate TOO EARLY / TOO LATE / ALMOST classification)
     const currentRing = this.getCurrentRing();
     const topRing = this.rings[this.rings.length - 1];
     if (
@@ -1202,6 +1498,10 @@ export class OrbitSnapEngine {
       this.orb.y < topRing.y - 260 ||
       this.orb.y > currentRing.y + 270
     ) {
+      const almostFromFlight =
+        immediateNext !== null &&
+        this.orb.minFlightDistToNext <= immediateNext.radius * captureMult * 1.28;
+      this.wasAlmostMiss = this.lastLaunchAlmost || almostFromFlight;
       const missReason: FailReason =
         this.lastLaunchTiming === 'too_early'
           ? 'too_early'
@@ -1253,6 +1553,24 @@ export class OrbitSnapEngine {
       if (this.persist) saveStats(this.stats);
     }
 
+    // Advance Chrono Crystal countdown (active for the next 3 successful jumps after collection)
+    if (this.chronoPendingLand) {
+      this.chronoPendingLand = false;
+    } else if (this.chronoJumpsRemaining > 0) {
+      this.chronoJumpsRemaining = Math.max(0, this.chronoJumpsRemaining - 1);
+      if (this.chronoTrackingActive) {
+        this.chronoJumpsSincePickup += 1;
+        if (this.chronoJumpsSincePickup >= CHRONO_DURATION_JUMPS) {
+          this.chronoTrackingActive = false;
+          this.emit({
+            type: 'chronoSurvivedThree',
+            tier: this.tier,
+            score: this.score,
+          });
+        }
+      }
+    }
+
     this.currentRingIndex = finalIndex;
     this.targetCameraY = ring.y;
 
@@ -1285,6 +1603,7 @@ export class OrbitSnapEngine {
     this.orb.snapDuration = SNAP_EASE_DURATION;
     this.orb.enteredRingId = null;
     this.orb.minDistToEnteredRing = Number.POSITIVE_INFINITY;
+    this.orb.minFlightDistToNext = Number.POSITIVE_INFINITY;
     this.decayWarnTick = -1;
 
     // Clear stale ribbon trail on Warp skip & fire a crisp hyperspace beam flash
@@ -1430,7 +1749,6 @@ export class OrbitSnapEngine {
   }
 
   private addScore(points: number): void {
-    const prevBestCrossed = this.isNewBest;
     const prevTier = this.tier;
     this.score += points;
     this.tier = getTierForScore(this.score);
@@ -1491,6 +1809,8 @@ export class OrbitSnapEngine {
         tier: this.tier,
         tierLabel,
         score: this.score,
+        shardAmount: 1,
+        shardSource: 'round_up',
       });
     }
 
@@ -1499,6 +1819,7 @@ export class OrbitSnapEngine {
       return;
     }
 
+    // Check Personal-Best thresholds cleanly (priority: New Best > 1 Away > 5 Away; never fire duplicates when skipped!)
     const activeBest = this.getActiveBestScore();
     if (this.score > activeBest) {
       if (this.mode === 'daily') {
@@ -1511,7 +1832,10 @@ export class OrbitSnapEngine {
       this.isNewBest = true;
       if (this.persist) saveStats(this.stats);
 
-      if (!prevBestCrossed && this.runStartBestScore > 0) {
+      if (!this.pbCueNewBestFired && this.runStartBestScore > 0) {
+        this.pbCueNewBestFired = true;
+        this.pbCueOneFired = true;
+        this.pbCueFiveFired = true;
         const ring = this.getCurrentRing();
         this.flashAlpha = 0.22;
         this.flashColor = '#ffe156';
@@ -1537,6 +1861,41 @@ export class OrbitSnapEngine {
         });
         this.emit({ type: 'newBest', score: this.score });
       }
+      return;
+    }
+
+    if (this.runStartBestScore > 0) {
+      const remaining = this.runStartBestScore - this.score;
+      if (remaining === 1 && !this.pbCueOneFired) {
+        this.pbCueOneFired = true;
+        this.pbCueFiveFired = true;
+        const ring = this.getCurrentRing();
+        this.floatingTexts.push({
+          x: ring.x,
+          y: ring.y - ring.radius - 42,
+          vy: -44,
+          text: '1 TO BEST!',
+          color: '#ffe156',
+          scale: 1.05,
+          age: 0,
+          maxAge: 0.95,
+        });
+        this.emit({ type: 'pbClose1', score: this.score, pbRemaining: 1 });
+      } else if (remaining >= 2 && remaining <= 5 && !this.pbCueFiveFired) {
+        this.pbCueFiveFired = true;
+        const ring = this.getCurrentRing();
+        this.floatingTexts.push({
+          x: ring.x,
+          y: ring.y - ring.radius - 42,
+          vy: -42,
+          text: `${remaining} TO BEST`,
+          color: '#ffe156',
+          scale: 0.96,
+          age: 0,
+          maxAge: 0.9,
+        });
+        this.emit({ type: 'pbClose5', score: this.score, pbRemaining: remaining });
+      }
     }
   }
 
@@ -1549,6 +1908,7 @@ export class OrbitSnapEngine {
     }
     const maxY = this.getCurrentRing().y + 380;
     this.shards = this.shards.filter((s) => !s.collected && s.y < maxY);
+    this.chronoCrystals = this.chronoCrystals.filter((c) => !c.collected && c.y < maxY);
     this.laserGates = this.laserGates.filter((g) => g.alive && g.y < maxY);
     this.gravityWells = this.gravityWells.filter((w) => w.y < maxY);
   }
@@ -1597,6 +1957,7 @@ export class OrbitSnapEngine {
     this.orb.snapDuration = SNAP_EASE_DURATION;
     this.orb.enteredRingId = null;
     this.orb.minDistToEnteredRing = Number.POSITIVE_INFINITY;
+    this.orb.minFlightDistToNext = Number.POSITIVE_INFINITY;
     this.orb.trail = [];
 
     this.flashAlpha = 0.24;
@@ -1615,11 +1976,18 @@ export class OrbitSnapEngine {
     });
 
     const headline =
-      reason === 'too_early'
-        ? 'TOO EARLY!'
-        : reason === 'too_late'
-          ? 'TOO LATE!'
-          : 'FREE RECOVERY!';
+      this.wasAlmostMiss && reason === 'too_early'
+        ? 'ALMOST! TOO EARLY'
+        : this.wasAlmostMiss && reason === 'too_late'
+          ? 'ALMOST! TOO LATE'
+          : reason === 'too_early'
+            ? 'TOO EARLY!'
+            : reason === 'too_late'
+              ? 'TOO LATE!'
+              : this.wasAlmostMiss
+                ? 'ALMOST!'
+                : 'FREE RECOVERY!';
+    this.wasAlmostMiss = false;
     this.floatingTexts.push({
       x: ring.x,
       y: ring.y - ring.radius - 28,
@@ -1639,10 +2007,23 @@ export class OrbitSnapEngine {
   private crash(reason: FailReason): void {
     if (!this.orb.alive || this.phase === 'gameover') return;
 
-    // One free recovery during the player's very first game
+    // One free recovery during the player's very first Endless game
     if (this.freeRecoveryAvailable && !this.freeRecoveryUsedThisRun) {
       this.triggerFreeRecovery(reason);
       return;
+    }
+
+    // Track Chrono Crystal post-pickup death before clearing state
+    if (this.chronoTrackingActive) {
+      const jumpsAfter = this.chronoJumpsSincePickup;
+      this.chronoTrackingActive = false;
+      this.emit({
+        type: 'chronoDeathAfter',
+        failReason: reason,
+        tier: this.tier,
+        score: this.score,
+        jumpsAfterPickup: jumpsAfter,
+      });
     }
 
     this.orb.alive = false;
@@ -1658,8 +2039,12 @@ export class OrbitSnapEngine {
     this.feverActive = false;
     this.feverShield = false;
     this.streak = 0;
+    this.chronoJumpsRemaining = 0;
+    this.chronoPendingLand = false;
+    this.chronoCrystals = [];
 
-    if (this.enableFirstRunRecovery && !this.stats.firstRunRecoveryUsed) {
+    // Only consume the one-time Endless free recovery flag when finishing an Endless run
+    if (this.mode === 'endless' && this.enableFirstRunRecovery && !this.stats.firstRunRecoveryUsed) {
       this.stats.firstRunRecoveryUsed = true;
     }
 
@@ -1683,18 +2068,50 @@ export class OrbitSnapEngine {
       maxAge: 0.45,
     });
 
-    if (reason === 'too_early' || reason === 'too_late') {
+    if (reason === 'too_early' || reason === 'too_late' || (reason === 'missed' && this.wasAlmostMiss)) {
       const curr = this.getCurrentRing();
+      const label =
+        this.wasAlmostMiss && reason === 'too_early'
+          ? 'ALMOST! TOO EARLY'
+          : this.wasAlmostMiss && reason === 'too_late'
+            ? 'ALMOST! TOO LATE'
+            : reason === 'too_early'
+              ? 'TOO EARLY!'
+              : reason === 'too_late'
+                ? 'TOO LATE!'
+                : 'ALMOST!';
       this.floatingTexts.push({
         x: curr.x,
         y: curr.y - curr.radius - 22,
         vy: -32,
-        text: reason === 'too_early' ? 'TOO EARLY!' : 'TOO LATE!',
+        text: label,
         color: '#ffb830',
         scale: 1.15,
         age: 0,
         maxAge: 0.95,
       });
+    }
+
+    // Record into persistent local Top 3 (Endless or per-date Daily; strictly isolated from Challenge!)
+    if (this.mode !== 'challenge' && this.score > 0) {
+      const entry: LeaderboardEntry = {
+        score: this.score,
+        date: this.mode === 'daily' ? this.stats.dailyDate : getTodayDateString(),
+        orb: this.stats.selectedSkin,
+        round: this.tier + 1,
+        bestStreak: this.maxRunStreak,
+      };
+      if (this.mode === 'daily') {
+        const curList = this.stats.dailyTopByDate[this.stats.dailyDate] ?? [];
+        const res = insertLeaderboardEntry(curList, entry);
+        this.stats.dailyTopByDate[this.stats.dailyDate] = res.entries;
+        this.stats.dailyTopByDate = pruneDailyTopMap(this.stats.dailyTopByDate);
+        this.runRank = res.rank;
+      } else {
+        const res = insertLeaderboardEntry(this.stats.topEndless, entry);
+        this.stats.topEndless = res.entries;
+        this.runRank = res.rank;
+      }
     }
 
     if (this.isNewBest && this.mode !== 'challenge') {

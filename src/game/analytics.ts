@@ -1,20 +1,30 @@
 import { getTodayDateString } from './constants';
-import type { FailReason, GameMode } from './types';
+import type { ShareOutcomeStatus } from './share';
+import type { FailReason, GameMode, LaunchTimingFeedback, OrbSkinId } from './types';
 
 const ANALYTICS_STORAGE_KEY = 'orbit_snap_analytics_v1';
-const MAX_RECENT_EVENTS = 500;
+const MAX_RECENT_EVENTS = 600;
 
 export type AnalyticsEventName =
   | 'session_start'
   | 'session_end'
   | 'run_start'
+  | 'second_game_started'
   | 'first_jump_attempt'
-  | 'first_jump_result'
+  | 'first_launch_result'
   | 'free_recovery'
   | 'run_end'
-  | 'share'
+  | 'share_clicked'
   | 'challenge_created'
-  | 'challenge_completed';
+  | 'challenge_opened'
+  | 'challenge_beaten'
+  | 'challenge_completed'
+  | 'shards_earned'
+  | 'shards_spent'
+  | 'powerup_spawned'
+  | 'powerup_collected'
+  | 'death_after_powerup'
+  | 'powerup_survived_three';
 
 export interface AnalyticsEventRecord {
   name: AnalyticsEventName;
@@ -46,8 +56,15 @@ export interface FailureBreakdown {
   gravity: number;
 }
 
+export interface CohortComparisonBucket {
+  runs: number;
+  totalScore: number;
+  totalDurationSec: number;
+  totalRound: number;
+}
+
 export interface AnalyticsStore {
-  version: 1;
+  version: 2;
   enabled: boolean;
   firstSeenDate: string;
   lastSeenDate: string;
@@ -56,11 +73,13 @@ export interface AnalyticsStore {
   totalSessionSeconds: number;
   totalRuns: number;
   retryRuns: number;
+  secondGameSessions: number;
   endlessRuns: number;
   dailyRuns: number;
   dailyActiveDates: string[];
   challengeRuns: number;
   challengesCreated: number;
+  challengesOpened: number;
   challengeWins: number;
   firstJumpAttempts: number;
   firstJumpSuccesses: number;
@@ -69,8 +88,27 @@ export interface AnalyticsStore {
   totalScore: number;
   highestRound: number;
   sharesCount: number;
+  shardsEarnedTotal: number;
+  shardsSpentTotal: number;
+  purchasesCount: number;
+  /** Cumulative active seconds at time of very first shop purchase (null until purchased) */
+  firstPurchaseActiveSeconds: number | null;
+  powerupSpawned: number;
+  powerupCollected: number;
+  powerupSurvivedThree: number;
+  powerupDeathsWithinThree: number;
+  /** Fair cohort comparison: Endless runs reaching Round 2+ with vs without Chrono Crystal */
+  r2PlusWithPickup: CohortComparisonBucket;
+  r2PlusWithoutPickup: CohortComparisonBucket;
   failReasons: FailureBreakdown;
   recentEvents: AnalyticsEventRecord[];
+}
+
+export interface CohortSummary {
+  runs: number;
+  avgScore: number;
+  avgDurationSeconds: number;
+  avgRound: number;
 }
 
 export interface AnalyticsSummary {
@@ -81,11 +119,14 @@ export interface AnalyticsSummary {
   d1Retained: boolean;
   d7Retained: boolean;
   sessionsCount: number;
+  totalActiveSeconds: number;
   avgSessionSeconds: number;
   totalRuns: number;
   avgRunsPerSession: number;
   retryRuns: number;
   retryRate: number;
+  secondGameSessions: number;
+  secondGameRate: number;
   firstJumpAttempts: number;
   firstJumpSuccesses: number;
   firstJumpSuccessRate: number;
@@ -98,9 +139,23 @@ export interface AnalyticsSummary {
   dailyParticipationRate: number;
   challengeRuns: number;
   challengesCreated: number;
+  challengesOpened: number;
   challengeWins: number;
   sharesCount: number;
   shareRate: number;
+  shardsEarnedTotal: number;
+  shardsSpentTotal: number;
+  shardsPerActiveHour: number;
+  purchasesCount: number;
+  firstPurchaseActiveSeconds: number | null;
+  powerupSpawned: number;
+  powerupCollected: number;
+  powerupCollectRate: number;
+  powerupSurvivedThree: number;
+  powerupDeathsWithinThree: number;
+  powerupThreeJumpSurvivalRate: number;
+  r2PlusWithPickup: CohortSummary;
+  r2PlusWithoutPickup: CohortSummary;
   failReasons: FailureBreakdown;
   recentEventCount: number;
 }
@@ -117,9 +172,25 @@ function emptyFailures(): FailureBreakdown {
   };
 }
 
+function emptyCohort(): CohortComparisonBucket {
+  return { runs: 0, totalScore: 0, totalDurationSec: 0, totalRound: 0 };
+}
+
+function summarizeCohort(b: CohortComparisonBucket): CohortSummary {
+  if (b.runs <= 0) {
+    return { runs: 0, avgScore: 0, avgDurationSeconds: 0, avgRound: 0 };
+  }
+  return {
+    runs: b.runs,
+    avgScore: b.totalScore / b.runs,
+    avgDurationSeconds: b.totalDurationSec / b.runs,
+    avgRound: b.totalRound / b.runs,
+  };
+}
+
 function makeDefaultStore(today = getTodayDateString()): AnalyticsStore {
   return {
-    version: 1,
+    version: 2,
     enabled: true,
     firstSeenDate: today,
     lastSeenDate: today,
@@ -128,11 +199,13 @@ function makeDefaultStore(today = getTodayDateString()): AnalyticsStore {
     totalSessionSeconds: 0,
     totalRuns: 0,
     retryRuns: 0,
+    secondGameSessions: 0,
     endlessRuns: 0,
     dailyRuns: 0,
     dailyActiveDates: [],
     challengeRuns: 0,
     challengesCreated: 0,
+    challengesOpened: 0,
     challengeWins: 0,
     firstJumpAttempts: 0,
     firstJumpSuccesses: 0,
@@ -141,6 +214,16 @@ function makeDefaultStore(today = getTodayDateString()): AnalyticsStore {
     totalScore: 0,
     highestRound: 1,
     sharesCount: 0,
+    shardsEarnedTotal: 0,
+    shardsSpentTotal: 0,
+    purchasesCount: 0,
+    firstPurchaseActiveSeconds: null,
+    powerupSpawned: 0,
+    powerupCollected: 0,
+    powerupSurvivedThree: 0,
+    powerupDeathsWithinThree: 0,
+    r2PlusWithPickup: emptyCohort(),
+    r2PlusWithoutPickup: emptyCohort(),
     failReasons: emptyFailures(),
     recentEvents: [],
   };
@@ -154,7 +237,22 @@ export function daysBetweenDates(startDate: string, endDate: string): number {
   return Math.max(0, Math.round((e - s) / 86_400_000));
 }
 
-function sanitizeStore(raw: Partial<AnalyticsStore> | null | undefined, today: string): AnalyticsStore {
+function sanitizeCohort(raw: unknown): CohortComparisonBucket {
+  if (!raw || typeof raw !== 'object') return emptyCohort();
+  const r = raw as Partial<CohortComparisonBucket>;
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  return {
+    runs: Math.floor(n(r.runs)),
+    totalScore: n(r.totalScore),
+    totalDurationSec: n(r.totalDurationSec),
+    totalRound: n(r.totalRound),
+  };
+}
+
+function sanitizeStore(
+  raw: Partial<AnalyticsStore> | null | undefined,
+  today: string
+): AnalyticsStore {
   const base = makeDefaultStore(today);
   if (!raw || typeof raw !== 'object') return base;
 
@@ -164,7 +262,11 @@ function sanitizeStore(raw: Partial<AnalyticsStore> | null | undefined, today: s
     typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : fallback;
   const dateList = (v: unknown): string[] =>
     Array.isArray(v)
-      ? Array.from(new Set(v.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))).sort()
+      ? Array.from(
+          new Set(
+            v.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
+          )
+        ).sort()
       : [];
 
   const firstSeenDate = strDate(raw.firstSeenDate, today);
@@ -187,8 +289,15 @@ function sanitizeStore(raw: Partial<AnalyticsStore> | null | undefined, today: s
     ? raw.recentEvents.slice(-MAX_RECENT_EVENTS)
     : [];
 
+  const firstPurchaseActiveSeconds =
+    typeof raw.firstPurchaseActiveSeconds === 'number' &&
+    Number.isFinite(raw.firstPurchaseActiveSeconds) &&
+    raw.firstPurchaseActiveSeconds >= 0
+      ? raw.firstPurchaseActiveSeconds
+      : null;
+
   return {
-    version: 1,
+    version: 2,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
     firstSeenDate,
     lastSeenDate,
@@ -197,11 +306,13 @@ function sanitizeStore(raw: Partial<AnalyticsStore> | null | undefined, today: s
     totalSessionSeconds: num(raw.totalSessionSeconds),
     totalRuns: Math.floor(num(raw.totalRuns)),
     retryRuns: Math.floor(num(raw.retryRuns)),
+    secondGameSessions: Math.floor(num(raw.secondGameSessions)),
     endlessRuns: Math.floor(num(raw.endlessRuns)),
     dailyRuns: Math.floor(num(raw.dailyRuns)),
     dailyActiveDates: dateList(raw.dailyActiveDates),
     challengeRuns: Math.floor(num(raw.challengeRuns)),
     challengesCreated: Math.floor(num(raw.challengesCreated)),
+    challengesOpened: Math.floor(num(raw.challengesOpened)),
     challengeWins: Math.floor(num(raw.challengeWins)),
     firstJumpAttempts: Math.floor(num(raw.firstJumpAttempts)),
     firstJumpSuccesses: Math.floor(num(raw.firstJumpSuccesses)),
@@ -210,6 +321,16 @@ function sanitizeStore(raw: Partial<AnalyticsStore> | null | undefined, today: s
     totalScore: Math.floor(num(raw.totalScore)),
     highestRound: Math.max(1, Math.floor(num(raw.highestRound, 1))),
     sharesCount: Math.floor(num(raw.sharesCount)),
+    shardsEarnedTotal: Math.floor(num(raw.shardsEarnedTotal)),
+    shardsSpentTotal: Math.floor(num(raw.shardsSpentTotal)),
+    purchasesCount: Math.floor(num(raw.purchasesCount)),
+    firstPurchaseActiveSeconds,
+    powerupSpawned: Math.floor(num(raw.powerupSpawned)),
+    powerupCollected: Math.floor(num(raw.powerupCollected)),
+    powerupSurvivedThree: Math.floor(num(raw.powerupSurvivedThree)),
+    powerupDeathsWithinThree: Math.floor(num(raw.powerupDeathsWithinThree)),
+    r2PlusWithPickup: sanitizeCohort(raw.r2PlusWithPickup),
+    r2PlusWithoutPickup: sanitizeCohort(raw.r2PlusWithoutPickup),
     failReasons,
     recentEvents,
   };
@@ -230,7 +351,13 @@ export class GameplayAnalytics {
   private todayFn: () => string;
   private sessionActiveStartMs: number | null = null;
   private currentSessionAccumSec = 0;
+  private runsInCurrentSession = 0;
   private pendingFirstJumpAttempt = false;
+  private pendingFirstLaunchMeta: {
+    mode: GameMode;
+    orb: OrbSkinId;
+    timing?: LaunchTimingFeedback;
+  } | null = null;
   private pendingFreeRecoveryFollowup = false;
 
   constructor(options: AnalyticsOptions = {}) {
@@ -257,6 +384,14 @@ export class GameplayAnalytics {
     return this.transport.name;
   }
 
+  private getCurrentActiveSeconds(): number {
+    const liveDelta =
+      this.sessionActiveStartMs !== null
+        ? Math.min(Math.max(0, (this.nowFn() - this.sessionActiveStartMs) / 1000), 1800)
+        : 0;
+    return this.store.totalSessionSeconds + liveDelta;
+  }
+
   public startSession(): void {
     const today = this.todayFn();
     this.touchActiveDate(today);
@@ -267,6 +402,7 @@ export class GameplayAnalytics {
     this.store.sessionsCount += 1;
     this.sessionActiveStartMs = this.nowFn();
     this.currentSessionAccumSec = 0;
+    this.runsInCurrentSession = 0;
     this.recordEvent('session_start', { activeDays: this.store.activeDates.length });
     this.save();
   }
@@ -277,7 +413,8 @@ export class GameplayAnalytics {
     // Guard against sleep-clock jumps > 30 minutes in a single idle span
     const clamped = Math.min(elapsedSec, 1800);
     this.currentSessionAccumSec += clamped;
-    this.store.totalSessionSeconds = Math.round((this.store.totalSessionSeconds + clamped) * 10) / 10;
+    this.store.totalSessionSeconds =
+      Math.round((this.store.totalSessionSeconds + clamped) * 10) / 10;
     this.sessionActiveStartMs = null;
     this.save();
   }
@@ -300,11 +437,12 @@ export class GameplayAnalytics {
     }
   }
 
-  public trackRunStart(mode: GameMode, isRetry: boolean): void {
+  public trackRunStart(mode: GameMode, isRetry: boolean, orb: OrbSkinId = 'pulse'): void {
     if (!this.store.enabled) return;
     const today = this.todayFn();
     this.touchActiveDate(today);
     this.store.totalRuns += 1;
+    this.runsInCurrentSession += 1;
     if (isRetry) this.store.retryRuns += 1;
     if (mode === 'daily') {
       this.store.dailyRuns += 1;
@@ -318,16 +456,27 @@ export class GameplayAnalytics {
       this.store.endlessRuns += 1;
     }
     this.pendingFirstJumpAttempt = false;
+    this.pendingFirstLaunchMeta = null;
     this.pendingFreeRecoveryFollowup = false;
-    this.recordEvent('run_start', { mode, isRetry });
+
+    this.recordEvent('run_start', { mode, isRetry, orb });
+    if (this.runsInCurrentSession === 2) {
+      this.store.secondGameSessions += 1;
+      this.recordEvent('second_game_started', { mode, isRetry, totalRuns: this.store.totalRuns });
+    }
     this.save();
   }
 
-  public trackFirstJumpLaunch(): void {
+  public trackFirstJumpLaunch(
+    mode: GameMode = 'endless',
+    orb: OrbSkinId = 'pulse',
+    timing?: LaunchTimingFeedback
+  ): void {
     if (!this.store.enabled || this.pendingFirstJumpAttempt) return;
     this.pendingFirstJumpAttempt = true;
+    this.pendingFirstLaunchMeta = { mode, orb, timing };
     this.store.firstJumpAttempts += 1;
-    this.recordEvent('first_jump_attempt');
+    this.recordEvent('first_jump_attempt', { mode, orb, ...(timing ? { timing } : {}) });
     this.save();
   }
 
@@ -336,7 +485,13 @@ export class GameplayAnalytics {
     if (this.pendingFirstJumpAttempt) {
       this.pendingFirstJumpAttempt = false;
       this.store.firstJumpSuccesses += 1;
-      this.recordEvent('first_jump_result', { success: true });
+      const meta = this.pendingFirstLaunchMeta;
+      this.pendingFirstLaunchMeta = null;
+      this.recordEvent('first_launch_result', {
+        success: true,
+        ...(meta ? { mode: meta.mode, orb: meta.orb } : {}),
+        ...(meta?.timing ? { timing: meta.timing } : {}),
+      });
     }
     if (this.pendingFreeRecoveryFollowup) {
       this.pendingFreeRecoveryFollowup = false;
@@ -358,21 +513,60 @@ export class GameplayAnalytics {
     score: number;
     round: number;
     failReason: FailReason;
+    durationSeconds?: number;
+    orb?: OrbSkinId;
+    chronoCollectedCount?: number;
+    challengeId?: string;
+    challengeTargetScore?: number;
     challengeOutcome?: 'win' | 'tie' | 'loss' | null;
   }): void {
     if (!this.store.enabled) return;
+    const orb = params.orb ?? 'pulse';
+    const duration = Math.round(Math.max(0, params.durationSeconds ?? 0) * 10) / 10;
+    const deathRound = Math.max(1, params.round);
+    const pickupCount = Math.max(0, Math.floor(params.chronoCollectedCount ?? 0));
+
     if (this.pendingFirstJumpAttempt) {
       this.pendingFirstJumpAttempt = false;
-      this.recordEvent('first_jump_result', { success: false, failReason: params.failReason });
+      const meta = this.pendingFirstLaunchMeta;
+      this.pendingFirstLaunchMeta = null;
+      this.recordEvent('first_launch_result', {
+        success: false,
+        reason: params.failReason,
+        mode: meta?.mode ?? params.mode,
+        orb: meta?.orb ?? orb,
+        ...(meta?.timing ? { timing: meta.timing } : {}),
+      });
     }
     this.pendingFreeRecoveryFollowup = false;
     this.store.totalScore += Math.max(0, params.score);
-    this.store.highestRound = Math.max(this.store.highestRound, Math.max(1, params.round));
-    this.store.failReasons[params.failReason] = (this.store.failReasons[params.failReason] ?? 0) + 1;
+    this.store.highestRound = Math.max(this.store.highestRound, deathRound);
+    this.store.failReasons[params.failReason] =
+      (this.store.failReasons[params.failReason] ?? 0) + 1;
+
+    // Fair cohort comparison: Endless runs reaching Round 2+ with vs without Chrono Crystal
+    if (params.mode === 'endless' && deathRound >= 2) {
+      const bucket =
+        pickupCount > 0 ? this.store.r2PlusWithPickup : this.store.r2PlusWithoutPickup;
+      bucket.runs += 1;
+      bucket.totalScore += Math.max(0, params.score);
+      bucket.totalDurationSec += duration;
+      bucket.totalRound += deathRound;
+    }
 
     if (params.mode === 'challenge' && params.challengeOutcome) {
       if (params.challengeOutcome === 'win') {
         this.store.challengeWins += 1;
+        this.recordEvent('challenge_beaten', {
+          ...(params.challengeId ? { challengeId: params.challengeId } : {}),
+          score: params.score,
+          ...(typeof params.challengeTargetScore === 'number'
+            ? {
+                targetScore: params.challengeTargetScore,
+                margin: params.score - params.challengeTargetScore,
+              }
+            : {}),
+        });
       }
       this.recordEvent('challenge_completed', {
         outcome: params.challengeOutcome,
@@ -383,30 +577,129 @@ export class GameplayAnalytics {
     this.recordEvent('run_end', {
       mode: params.mode,
       score: params.score,
-      round: params.round,
-      failReason: params.failReason,
+      duration,
+      death_round: deathRound,
+      reason: params.failReason,
+      orb,
+      had_pickup: pickupCount > 0,
+      pickup_count: pickupCount,
     });
     this.save();
   }
 
-  public trackShare(kind: 'score_card' | 'challenge_link', mode: GameMode): void {
+  public trackShare(
+    kind: 'score_card' | 'challenge_link',
+    mode: GameMode,
+    outcome: ShareOutcomeStatus = 'copied'
+  ): void {
     if (!this.store.enabled) return;
-    this.store.sharesCount += 1;
-    if (kind === 'challenge_link') {
-      this.store.challengesCreated += 1;
-      this.recordEvent('challenge_created', { mode });
+    if (outcome === 'shared' || outcome === 'copied') {
+      this.store.sharesCount += 1;
+      if (kind === 'challenge_link') {
+        this.store.challengesCreated += 1;
+        this.recordEvent('challenge_created', { mode, outcome });
+      }
     }
-    this.recordEvent('share', { kind, mode });
+    this.recordEvent('share_clicked', { kind, mode, outcome });
+    this.save();
+  }
+
+  public trackChallengeOpened(params: {
+    valid: boolean;
+    source: 'url' | 'deep_link' | 'manual';
+    challengeId?: string;
+    targetScore?: number;
+  }): void {
+    if (!this.store.enabled) return;
+    if (params.valid) {
+      this.store.challengesOpened += 1;
+    }
+    this.recordEvent('challenge_opened', {
+      valid: params.valid,
+      source: params.source,
+      ...(params.challengeId ? { challengeId: params.challengeId } : {}),
+      ...(typeof params.targetScore === 'number' ? { targetScore: params.targetScore } : {}),
+    });
+    this.save();
+  }
+
+  public trackShardsEarned(
+    amount: number,
+    source: 'midflight' | 'round_up',
+    mode: GameMode,
+    balance: number
+  ): void {
+    if (!this.store.enabled || amount <= 0) return;
+    this.store.shardsEarnedTotal += Math.floor(amount);
+    this.recordEvent('shards_earned', { amount: Math.floor(amount), source, mode, balance });
+    this.save();
+  }
+
+  public trackShardsSpent(
+    amount: number,
+    itemType: 'trail' | 'audio',
+    itemId: string,
+    balance: number
+  ): void {
+    if (!this.store.enabled || amount <= 0) return;
+    this.store.shardsSpentTotal += Math.floor(amount);
+    this.store.purchasesCount += 1;
+    const activeSec = Math.round(this.getCurrentActiveSeconds() * 10) / 10;
+    if (this.store.firstPurchaseActiveSeconds === null) {
+      this.store.firstPurchaseActiveSeconds = activeSec;
+    }
+    this.recordEvent('shards_spent', {
+      amount: Math.floor(amount),
+      itemType,
+      itemId,
+      balance,
+      activeSeconds: activeSec,
+    });
+    this.save();
+  }
+
+  public trackPowerupSpawned(round: number, ringIndex: number): void {
+    if (!this.store.enabled) return;
+    this.store.powerupSpawned += 1;
+    this.recordEvent('powerup_spawned', { kind: 'chrono_crystal', round, ringIndex });
+    this.save();
+  }
+
+  public trackPowerupCollected(round: number, ringIndex: number, score: number): void {
+    if (!this.store.enabled) return;
+    this.store.powerupCollected += 1;
+    this.recordEvent('powerup_collected', { kind: 'chrono_crystal', round, ringIndex, score });
+    this.save();
+  }
+
+  public trackPowerupSurvivedThree(round: number, score: number): void {
+    if (!this.store.enabled) return;
+    this.store.powerupSurvivedThree += 1;
+    this.recordEvent('powerup_survived_three', { kind: 'chrono_crystal', round, score });
+    this.save();
+  }
+
+  public trackDeathAfterPowerup(params: {
+    jumpsAfterPickup: number;
+    reason: FailReason;
+    round: number;
+    score: number;
+  }): void {
+    if (!this.store.enabled) return;
+    this.store.powerupDeathsWithinThree += 1;
+    this.recordEvent('death_after_powerup', {
+      kind: 'chrono_crystal',
+      jumpsAfterPickup: params.jumpsAfterPickup,
+      reason: params.reason,
+      round: params.round,
+      score: params.score,
+    });
     this.save();
   }
 
   public getSummary(): AnalyticsSummary {
     const today = this.todayFn();
-    const liveDelta =
-      this.sessionActiveStartMs !== null
-        ? Math.min(Math.max(0, (this.nowFn() - this.sessionActiveStartMs) / 1000), 1800)
-        : 0;
-    const totalSec = this.store.totalSessionSeconds + liveDelta;
+    const totalActiveSeconds = this.getCurrentActiveSeconds();
     const sessions = Math.max(1, this.store.sessionsCount);
     const daysSinceInstall = daysBetweenDates(this.store.firstSeenDate, today);
 
@@ -419,6 +712,12 @@ export class GameplayAnalytics {
     }
 
     const totalRuns = this.store.totalRuns;
+    const resolvedPickups =
+      this.store.powerupSurvivedThree + this.store.powerupDeathsWithinThree;
+    const activeHours = totalActiveSeconds / 3600;
+    const shardsPerActiveHour =
+      activeHours >= 1 / 120 ? this.store.shardsEarnedTotal / activeHours : 0;
+
     return {
       enabled: this.store.enabled,
       firstSeenDate: this.store.firstSeenDate,
@@ -427,11 +726,15 @@ export class GameplayAnalytics {
       d1Retained,
       d7Retained,
       sessionsCount: this.store.sessionsCount,
-      avgSessionSeconds: this.store.sessionsCount > 0 ? totalSec / sessions : liveDelta,
+      totalActiveSeconds,
+      avgSessionSeconds: this.store.sessionsCount > 0 ? totalActiveSeconds / sessions : totalActiveSeconds,
       totalRuns,
       avgRunsPerSession: this.store.sessionsCount > 0 ? totalRuns / sessions : totalRuns,
       retryRuns: this.store.retryRuns,
       retryRate: totalRuns > 0 ? this.store.retryRuns / totalRuns : 0,
+      secondGameSessions: this.store.secondGameSessions,
+      secondGameRate:
+        this.store.sessionsCount > 0 ? this.store.secondGameSessions / this.store.sessionsCount : 0,
       firstJumpAttempts: this.store.firstJumpAttempts,
       firstJumpSuccesses: this.store.firstJumpSuccesses,
       firstJumpSuccessRate:
@@ -447,9 +750,27 @@ export class GameplayAnalytics {
       dailyParticipationRate: totalRuns > 0 ? this.store.dailyRuns / totalRuns : 0,
       challengeRuns: this.store.challengeRuns,
       challengesCreated: this.store.challengesCreated,
+      challengesOpened: this.store.challengesOpened,
       challengeWins: this.store.challengeWins,
       sharesCount: this.store.sharesCount,
       shareRate: totalRuns > 0 ? this.store.sharesCount / totalRuns : 0,
+      shardsEarnedTotal: this.store.shardsEarnedTotal,
+      shardsSpentTotal: this.store.shardsSpentTotal,
+      shardsPerActiveHour,
+      purchasesCount: this.store.purchasesCount,
+      firstPurchaseActiveSeconds: this.store.firstPurchaseActiveSeconds,
+      powerupSpawned: this.store.powerupSpawned,
+      powerupCollected: this.store.powerupCollected,
+      powerupCollectRate:
+        this.store.powerupSpawned > 0
+          ? this.store.powerupCollected / this.store.powerupSpawned
+          : 0,
+      powerupSurvivedThree: this.store.powerupSurvivedThree,
+      powerupDeathsWithinThree: this.store.powerupDeathsWithinThree,
+      powerupThreeJumpSurvivalRate:
+        resolvedPickups > 0 ? this.store.powerupSurvivedThree / resolvedPickups : 0,
+      r2PlusWithPickup: summarizeCohort(this.store.r2PlusWithPickup),
+      r2PlusWithoutPickup: summarizeCohort(this.store.r2PlusWithoutPickup),
       failReasons: { ...this.store.failReasons },
       recentEventCount: this.store.recentEvents.length,
     };
@@ -476,8 +797,11 @@ export class GameplayAnalytics {
       ['d1_retained', s.d1Retained],
       ['d7_retained', s.d7Retained],
       ['sessions', s.sessionsCount],
+      ['total_active_seconds', s.totalActiveSeconds.toFixed(1)],
       ['avg_session_seconds', s.avgSessionSeconds.toFixed(1)],
       ['total_runs', s.totalRuns],
+      ['second_game_sessions', s.secondGameSessions],
+      ['second_game_rate_pct', (s.secondGameRate * 100).toFixed(1)],
       ['retry_runs', s.retryRuns],
       ['retry_rate_pct', (s.retryRate * 100).toFixed(1)],
       ['first_jump_attempts', s.firstJumpAttempts],
@@ -490,8 +814,27 @@ export class GameplayAnalytics {
       ['daily_participation_days', s.dailyParticipationDays],
       ['challenge_runs', s.challengeRuns],
       ['challenges_created', s.challengesCreated],
+      ['challenges_opened', s.challengesOpened],
       ['challenge_wins', s.challengeWins],
       ['shares_count', s.sharesCount],
+      ['shards_earned_total', s.shardsEarnedTotal],
+      ['shards_spent_total', s.shardsSpentTotal],
+      ['shards_per_active_hour', s.shardsPerActiveHour.toFixed(1)],
+      ['purchases_count', s.purchasesCount],
+      [
+        'first_purchase_active_seconds',
+        s.firstPurchaseActiveSeconds !== null ? s.firstPurchaseActiveSeconds.toFixed(1) : 'none',
+      ],
+      ['chrono_spawned', s.powerupSpawned],
+      ['chrono_collected', s.powerupCollected],
+      ['chrono_collect_rate_pct', (s.powerupCollectRate * 100).toFixed(1)],
+      ['chrono_survived_3_jumps', s.powerupSurvivedThree],
+      ['chrono_deaths_within_3_jumps', s.powerupDeathsWithinThree],
+      ['chrono_3_jump_survival_pct', (s.powerupThreeJumpSurvivalRate * 100).toFixed(1)],
+      ['r2plus_with_pickup_runs', s.r2PlusWithPickup.runs],
+      ['r2plus_with_pickup_avg_score', s.r2PlusWithPickup.avgScore.toFixed(2)],
+      ['r2plus_without_pickup_runs', s.r2PlusWithoutPickup.runs],
+      ['r2plus_without_pickup_avg_score', s.r2PlusWithoutPickup.avgScore.toFixed(2)],
       ['fail_too_early', s.failReasons.too_early],
       ['fail_too_late', s.failReasons.too_late],
       ['fail_missed', s.failReasons.missed],
@@ -509,7 +852,9 @@ export class GameplayAnalytics {
     this.store.enabled = enabled;
     this.sessionActiveStartMs = enabled ? this.nowFn() : null;
     this.currentSessionAccumSec = 0;
+    this.runsInCurrentSession = 0;
     this.pendingFirstJumpAttempt = false;
+    this.pendingFirstLaunchMeta = null;
     this.pendingFreeRecoveryFollowup = false;
     this.save();
   }

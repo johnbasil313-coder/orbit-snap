@@ -3,6 +3,8 @@ export type HapticCue =
   | 'snap'
   | 'perfect'
   | 'graze'
+  | 'chrono'
+  | 'pbClose'
   | 'milestone'
   | 'recovery'
   | 'crash';
@@ -43,10 +45,12 @@ export class HapticsManager {
       switch (cue) {
         case 'launch':
         case 'snap':
+        case 'pbClose':
           void nativeHaptics.impact?.({ style: 'LIGHT' })?.catch(() => {});
           break;
         case 'perfect':
         case 'graze':
+        case 'chrono':
           void nativeHaptics.impact?.({ style: 'MEDIUM' })?.catch(() => {});
           break;
         case 'milestone':
@@ -68,10 +72,12 @@ export class HapticsManager {
           navigator.vibrate(6);
           break;
         case 'snap':
+        case 'pbClose':
           navigator.vibrate(8);
           break;
         case 'perfect':
         case 'graze':
+        case 'chrono':
           navigator.vibrate(14);
           break;
         case 'milestone':

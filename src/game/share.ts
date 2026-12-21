@@ -83,3 +83,106 @@ export function formatShareCard(snap: GameSnapshot): string {
 
   return lines.join('\n');
 }
+
+export type ShareOutcomeStatus = 'shared' | 'copied' | 'cancelled' | 'error';
+
+export interface ShareResult {
+  status: ShareOutcomeStatus;
+  message: string;
+}
+
+export interface SharePayload {
+  title: string;
+  text: string;
+  url?: string;
+  clipboardText: string;
+  copiedMessage: string;
+  sharedMessage?: string;
+}
+
+export interface ShareCapabilities {
+  share?: (data: ShareData) => Promise<void>;
+  canShare?: (data?: ShareData) => boolean;
+  writeClipboard?: (text: string) => Promise<void>;
+  fallbackCopy?: (text: string) => boolean;
+}
+
+function defaultLegacyCopy(text: string): boolean {
+  if (typeof document === 'undefined' || !document.body) return false;
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', 'true');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    area.style.pointerEvents = 'none';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reliable native share / clipboard delivery with explicit, honest status feedback:
+ * - Uses navigator.share when supported and returns 'shared' or 'cancelled' on AbortError.
+ * - Falls back to navigator.clipboard or execCommand('copy') when native share is unavailable or fails.
+ * - Reports an honest 'error' message if neither share nor clipboard succeeds.
+ */
+export async function deliverShareOrCopy(
+  payload: SharePayload,
+  caps?: ShareCapabilities
+): Promise<ShareResult> {
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  const shareFn = caps?.share ?? (nav?.share ? nav.share.bind(nav) : undefined);
+  const canShareFn = caps?.canShare ?? (nav?.canShare ? nav.canShare.bind(nav) : undefined);
+  const writeClipboardFn =
+    caps?.writeClipboard ??
+    (nav?.clipboard?.writeText ? nav.clipboard.writeText.bind(nav.clipboard) : undefined);
+  const fallbackCopyFn = caps?.fallbackCopy ?? defaultLegacyCopy;
+
+  if (shareFn) {
+    const shareData: ShareData = {
+      title: payload.title,
+      text: payload.text,
+      ...(payload.url ? { url: payload.url } : {}),
+    };
+    const allowed = !canShareFn || canShareFn(shareData);
+    if (allowed) {
+      try {
+        await shareFn(shareData);
+        return {
+          status: 'shared',
+          message: payload.sharedMessage ?? 'Shared!',
+        };
+      } catch (err) {
+        const errName = (err as { name?: string } | null)?.name;
+        if (errName === 'AbortError') {
+          return { status: 'cancelled', message: 'Share cancelled' };
+        }
+        // Any non-cancel error falls through gracefully to clipboard copy
+      }
+    }
+  }
+
+  if (writeClipboardFn) {
+    try {
+      await writeClipboardFn(payload.clipboardText);
+      return { status: 'copied', message: payload.copiedMessage };
+    } catch {
+      // Fall through to legacy copy
+    }
+  }
+
+  if (fallbackCopyFn(payload.clipboardText)) {
+    return { status: 'copied', message: payload.copiedMessage };
+  }
+
+  return {
+    status: 'error',
+    message: 'Could not share or copy on this device.',
+  };
+}

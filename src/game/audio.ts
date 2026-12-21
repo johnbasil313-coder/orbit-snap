@@ -108,6 +108,7 @@ export class SoundEngine {
 
   private muted: boolean;
   private musicMuted: boolean;
+  private pbCuesEnabled = true;
   private theme: AudioThemeId;
   private musicState: MusicState = { phase: 'title', tier: 0, fever: false };
 
@@ -154,6 +155,10 @@ export class SoundEngine {
   public setMusicMuted(musicMuted: boolean): void {
     this.musicMuted = musicMuted;
     this.syncAudioBuses();
+  }
+
+  public setPbCuesEnabled(enabled: boolean): void {
+    this.pbCuesEnabled = enabled;
   }
 
   public setMusicState(state: MusicState): void {
@@ -690,14 +695,23 @@ export class SoundEngine {
       case 'shard':
         this.playShard();
         break;
+      case 'chronoCollect':
+        this.playChronoCollect();
+        break;
       case 'shieldSave':
         this.playShieldSave();
         break;
       case 'freeRecovery':
         this.playFreeRecovery();
         break;
+      case 'pbClose5':
+        if (this.pbCuesEnabled) this.playPbClose(false);
+        break;
+      case 'pbClose1':
+        if (this.pbCuesEnabled) this.playPbClose(true);
+        break;
       case 'newBest':
-        this.playNewBest();
+        if (this.pbCuesEnabled) this.playNewBest();
         break;
       case 'decayWarn':
         this.playDecayTick();
@@ -891,6 +905,23 @@ export class SoundEngine {
   private playShard(): void {
     this.playTone(1318.51, 1318.51, 0.12, 'sine', 0.22);
     this.playTone(1975.53, 1975.53, 0.16, 'triangle', 0.2, 0.045);
+  }
+
+  /** Subtle icy crystalline chime for Chrono Crystal pickup */
+  private playChronoCollect(): void {
+    this.playTone(1174.66, 1567.98, 0.18, 'sine', 0.16);
+    this.playTone(1760.0, 2349.32, 0.22, 'sine', 0.12, 0.045);
+    this.playTone(880.0, 783.99, 0.24, 'triangle', 0.1, 0.08);
+  }
+
+  /** Subtle optional Personal-Best proximity cue (5 away vs 1 away) */
+  private playPbClose(oneAway: boolean): void {
+    if (oneAway) {
+      this.playTone(783.99, 1046.5, 0.16, 'triangle', 0.16);
+      this.playTone(1046.5, 1318.51, 0.18, 'sine', 0.13, 0.05);
+    } else {
+      this.playTone(587.33, 783.99, 0.14, 'sine', 0.12);
+    }
   }
 
   private playShieldSave(): void {

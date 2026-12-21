@@ -29,14 +29,20 @@
     <div id="app" class="app-shell">
       <canvas id="game-canvas" aria-label="Orbit Snap game canvas"></canvas>
 
-      <!-- Minimal In-Game HUD -->
+      <!-- Minimal In-Game & Home HUD -->
       <header id="hud" class="hud" aria-live="polite">
         <div class="hud-top">
           <div class="hud-left">
-            <div class="pill best-pill" id="hud-best-pill" title="Personal Best">
+            <button
+              type="button"
+              class="pill best-pill clickable-pill"
+              id="hud-best-pill"
+              title="View Top 3 Records"
+              aria-label="View Top 3 Records"
+            >
               <span class="crown" aria-hidden="true">★</span>
               <span id="hud-best">0</span>
-            </div>
+            </button>
             <div class="pill shard-pill" id="hud-shard-pill" title="Banked Energy Shards">
               <span class="shard-gem" aria-hidden="true">◆</span>
               <span id="hud-shards">0</span>
@@ -50,6 +56,22 @@
           </div>
 
           <div class="hud-right">
+            <button
+              id="records-btn"
+              class="icon-btn"
+              type="button"
+              aria-label="Top 3 Records"
+              title="Top 3 Records"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 21h8" stroke-linecap="round" />
+                <path d="M12 17v4" stroke-linecap="round" />
+                <path d="M7 4h10v5a5 5 0 0 1-10 0V4z" stroke-linejoin="round" />
+                <path d="M7 6H4v2a3 3 0 0 0 3 3" stroke-linecap="round" />
+                <path d="M17 6h3v2a3 3 0 0 1-3 3" stroke-linecap="round" />
+              </svg>
+            </button>
+
             <button
               id="analytics-btn"
               class="icon-btn"
@@ -137,6 +159,11 @@
           VS RIVAL • TARGET 0
         </div>
         <div id="hud-score" class="hud-score hidden">0</div>
+        <div id="hud-pb-pill" class="pb-chase-pill hidden" aria-live="off">★ 5 TO BEST</div>
+        <div id="hud-chrono-pill" class="chrono-hud-pill hidden" aria-live="off">
+          <span>❄ CHRONO</span>
+          <span id="hud-chrono-pips" class="chrono-pips">◆◆◆</span>
+        </div>
         <div id="hud-pace-pill" class="pace-pill hidden" aria-live="off">+0.0s AHEAD</div>
         <div id="aim-hint" class="aim-hint hidden">WAIT FOR GREEN...</div>
         <div id="recovery-badge" class="recovery-badge hidden">FREE SAVE READY</div>
@@ -146,32 +173,14 @@
       <!-- Global non-blocking notification toast -->
       <div id="global-toast" class="global-toast hidden" role="status" aria-live="polite"></div>
 
-      <!-- Title Overlay (clean, overlap-free layout across all mobile screens) -->
+      <!-- Decluttered Home Overlay (centered around Play, Daily, Challenge, Shop with open ring showcase) -->
       <section id="title-overlay" class="overlay title-overlay" aria-label="Title screen">
         <div class="title-block">
-          <p class="eyebrow">ONE-TAP NEON ARCADE</p>
           <h1 class="game-title">
             <span>ORBIT</span>
             <span class="accent">SNAP</span>
           </h1>
-          <p class="subtitle">Tap in the green arc. Every 10 pts unlocks a new <strong>ROUND</strong>.</p>
-          <div class="title-controls-row">
-            <div class="mode-switch" role="tablist" aria-label="Game mode">
-              <button id="mode-endless-btn" class="mode-btn active" type="button" role="tab" aria-selected="true">
-                ENDLESS
-              </button>
-              <button id="mode-daily-btn" class="mode-btn" type="button" role="tab" aria-selected="false">
-                DAILY
-              </button>
-            </div>
-            <button id="shop-open-btn" class="shop-open-btn" type="button" aria-label="Open Neon Shop">
-              <span class="shard-gem" aria-hidden="true">◆</span>
-              <span>SHOP</span>
-            </button>
-          </div>
-          <div id="title-best-badge" class="title-best hidden">
-            <span id="title-best-label">BEST SCORE</span> <strong id="title-best-value">0</strong>
-          </div>
+          <p class="subtitle">Tap in the green arc to slingshot across orbits.</p>
           <div id="title-challenge-banner" class="title-challenge-banner hidden">
             <span id="title-challenge-text">⚔️ CHALLENGE VS RIVAL • BEAT 0</span>
             <button id="title-challenge-exit" class="chip-close-btn" type="button" aria-label="Cancel challenge">
@@ -180,12 +189,35 @@
           </div>
         </div>
 
-        <div class="title-footer">
-          <div id="skin-bar" class="skin-bar" aria-label="Orb skins"></div>
-          <p id="skin-hint" class="skin-hint hidden"></p>
-          <div class="tap-cta">
-            <span class="pulse-dot" aria-hidden="true"></span>
-            <span id="tap-cta-label">TAP ANYWHERE TO PLAY</span>
+        <div class="home-dock">
+          <button id="orb-picker-btn" class="orb-summary-btn" type="button" aria-label="Inspect and choose orb">
+            <span class="orb-summary-left">
+              <span id="active-orb-dot" class="skin-dot"></span>
+              <span class="orb-summary-text">
+                <strong id="active-orb-name">PULSE</strong>
+                <span id="active-orb-desc">+12% wider Perfect bullseye core</span>
+              </span>
+            </span>
+            <span class="orb-summary-cta">ORBS ▸</span>
+          </button>
+
+          <button id="play-btn" class="primary-btn home-play-btn" type="button">
+            PLAY
+          </button>
+
+          <div class="home-action-row">
+            <button id="home-daily-btn" class="home-sub-btn" type="button">
+              <span class="home-sub-icon" aria-hidden="true">☀</span>
+              <span>DAILY</span>
+            </button>
+            <button id="home-challenge-btn" class="home-sub-btn" type="button">
+              <span class="home-sub-icon" aria-hidden="true">⚔</span>
+              <span>CHALLENGE</span>
+            </button>
+            <button id="shop-open-btn" class="home-sub-btn shop-accent" type="button">
+              <span class="shard-gem" aria-hidden="true">◆</span>
+              <span>SHOP</span>
+            </button>
           </div>
         </div>
       </section>
@@ -220,7 +252,10 @@
           <div class="score-hero">
             <div class="score-label">SCORE</div>
             <div id="final-score" class="final-score">0</div>
-            <div id="new-best-tag" class="new-best-tag hidden">★ NEW BEST ★</div>
+            <div class="hero-badges">
+              <div id="new-best-tag" class="new-best-tag hidden">★ NEW BEST ★</div>
+              <div id="rank-badge" class="rank-badge hidden">🏆 #1 TOP 3</div>
+            </div>
           </div>
 
           <div id="medal-row" class="medal-row hidden">
@@ -259,31 +294,35 @@
             <button id="challenge-btn" class="challenge-cta-btn hidden" type="button">
               ⚔️ CHALLENGE FRIEND WITH GHOST
             </button>
+            <p id="challenge-fairness-note" class="fairness-note hidden"></p>
             <div class="secondary-row">
               <button id="share-btn" class="secondary-btn" type="button">
                 SHARE SCORE
               </button>
-              <button id="menu-btn" class="secondary-btn" type="button">
-                SKINS &amp; MODE
+              <button id="gameover-top3-btn" class="secondary-btn" type="button">
+                TOP 3
               </button>
             </div>
+            <button id="menu-btn" class="ghost-link-btn" type="button">
+              HOME &amp; ORBS
+            </button>
           </div>
-          <p id="share-toast" class="share-toast hidden">Copied to clipboard!</p>
+          <p id="share-toast" class="share-toast hidden" role="status"></p>
         </div>
       </section>
 
-      <!-- Compact Neon Shop Drawer / Modal -->
+      <!-- Neon Shop & Orbs Modal (Clear Orb Abilities + Unchanged Trail/Music Prices) -->
       <section
         id="shop-overlay"
         class="overlay shop-overlay hidden"
         role="dialog"
         aria-modal="true"
-        aria-label="Neon Shop"
+        aria-label="Neon Shop and Orbs"
       >
         <div class="shop-modal">
           <div class="shop-header">
             <div class="shop-title-wrap">
-              <h2 class="shop-title">NEON SHOP</h2>
+              <h2 class="shop-title">SHOP &amp; ORBS</h2>
               <div class="pill shard-pill shop-balance-pill">
                 <span class="shard-gem" aria-hidden="true">◆</span>
                 <span id="shop-shards">0</span>
@@ -294,23 +333,136 @@
             </button>
           </div>
 
+          <div class="modal-tabs" role="tablist" aria-label="Shop categories">
+            <button id="shop-tab-orbs" class="modal-tab active" type="button" role="tab" aria-selected="true">
+              ORBS
+            </button>
+            <button id="shop-tab-trails" class="modal-tab" type="button" role="tab" aria-selected="false">
+              TRAILS
+            </button>
+            <button id="shop-tab-music" class="modal-tab" type="button" role="tab" aria-selected="false">
+              MUSIC
+            </button>
+          </div>
+
           <p id="shop-toast" class="shop-toast hidden"></p>
 
           <div class="shop-scroll">
-            <div class="shop-section">
+            <div id="shop-panel-orbs" class="shop-section">
+              <div id="shop-orbs-list" class="orb-cards-list"></div>
+              <p class="orb-fairplay-note">
+                Daily &amp; Friend Challenges run with equal baseline physics for all orbs (visuals kept).
+              </p>
+            </div>
+
+            <div id="shop-panel-trails" class="shop-section hidden">
               <h3 class="shop-section-title">COSMETIC ORB TRAILS</h3>
               <div id="shop-trails-list" class="shop-list"></div>
             </div>
 
-            <div class="shop-section">
+            <div id="shop-panel-music" class="shop-section hidden">
               <h3 class="shop-section-title">SYNTH MUSIC THEMES</h3>
               <div id="shop-audio-list" class="shop-list"></div>
             </div>
           </div>
 
           <p class="shop-footnote">
-            Earn <strong>◆ Shards</strong> mid-flight &amp; on every Round-Up. Perk skins unlock by score &amp; streak milestones.
+            Earn <strong>◆ Shards</strong> mid-flight &amp; on every Round-Up. Orbs unlock by score &amp; streak milestones.
           </p>
+        </div>
+      </section>
+
+      <!-- Top 3 Local Records Modal (Endless + Separate Per-Date Daily + PB Cue Audio/Haptics Toggle) -->
+      <section
+        id="records-overlay"
+        class="overlay shop-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Top 3 Records"
+      >
+        <div class="shop-modal">
+          <div class="shop-header">
+            <div class="shop-title-wrap">
+              <h2 class="shop-title">TOP 3 RECORDS</h2>
+              <span class="privacy-chip">LOCAL SAVE</span>
+            </div>
+            <button id="records-close-btn" class="icon-btn shop-close-btn" type="button" aria-label="Close records">
+              ✕
+            </button>
+          </div>
+
+          <div class="modal-tabs" role="tablist" aria-label="Leaderboard mode">
+            <button id="records-tab-endless" class="modal-tab active" type="button" role="tab" aria-selected="true">
+              ENDLESS
+            </button>
+            <button id="records-tab-daily" class="modal-tab" type="button" role="tab" aria-selected="false">
+              DAILY
+            </button>
+          </div>
+
+          <div id="records-daily-date-row" class="records-date-row hidden">
+            <label for="records-date-select" class="records-date-label">DAILY DATE</label>
+            <select id="records-date-select" class="records-date-select"></select>
+          </div>
+
+          <div class="shop-scroll">
+            <div id="records-list" class="records-list"></div>
+          </div>
+
+          <div class="pb-toggle-row">
+            <span class="analytics-toggle-label">PB chase cues sound &amp; haptics</span>
+            <button id="pb-cues-toggle-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
+              ON
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Friend Challenge Modal (Load Link or Start Fair Seeded Challenge) -->
+      <section
+        id="challenge-overlay"
+        class="overlay shop-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Challenge a Friend"
+      >
+        <div class="shop-modal">
+          <div class="shop-header">
+            <div class="shop-title-wrap">
+              <h2 class="shop-title">FRIEND CHALLENGE</h2>
+              <span class="privacy-chip">FAIR SEED</span>
+            </div>
+            <button id="challenge-close-btn" class="icon-btn shop-close-btn" type="button" aria-label="Close challenge">
+              ✕
+            </button>
+          </div>
+
+          <p class="challenge-modal-desc">
+            Race a friend's live ghost on the exact same seeded orbits. Equal physics — no orb perks, Free Save, or Chrono Crystals.
+          </p>
+
+          <p id="challenge-modal-toast" class="shop-toast hidden"></p>
+
+          <div class="challenge-input-group">
+            <label for="challenge-link-input" class="shop-section-title">PASTE CHALLENGE LINK OR CODE</label>
+            <input
+              id="challenge-link-input"
+              class="challenge-input"
+              type="text"
+              placeholder="https://orbit-snap-nine.vercel.app/challenge/..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="challenge-load-btn" class="primary-btn compact-primary" type="button">
+              LOAD RIVAL GHOST
+            </button>
+          </div>
+
+          <div class="challenge-modal-footer">
+            <p class="shop-footnote">
+              Finish any unassisted run to generate your own shareable Ghost Challenge link from Game Over.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -344,6 +496,16 @@
 
           <div class="shop-scroll">
             <div id="analytics-kpi-grid" class="analytics-kpi-grid"></div>
+
+            <div class="shop-section">
+              <h3 class="shop-section-title">CHRONO CRYSTAL EXPERIMENT (ENDLESS R2+)</h3>
+              <div id="analytics-chrono-grid" class="analytics-meta-grid"></div>
+            </div>
+
+            <div class="shop-section">
+              <h3 class="shop-section-title">ECONOMY &amp; FIRST PURCHASE</h3>
+              <div id="analytics-economy-grid" class="analytics-meta-grid"></div>
+            </div>
 
             <div class="shop-section">
               <h3 class="shop-section-title">FAILURE REASONS</h3>

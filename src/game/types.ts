@@ -27,6 +27,8 @@ export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold' | 'prism';
 
 export type ShotOutcome = 'perfect' | 'snap' | 'turbo' | 'graze' | 'crash';
 
+export type AssistReason = 'recovery' | 'chrono';
+
 export interface AimAssistInfo {
   active: boolean;
   aligned: boolean;
@@ -45,6 +47,8 @@ export interface ChallengeData {
   targetMaxRing: number;
   targetDuration: number;
   timeline: GhostPoint[];
+  /** True only if a link was explicitly flagged as assisted (never affects rankings) */
+  assisted?: boolean;
 }
 
 export interface GhostPoint {
@@ -95,11 +99,14 @@ export interface OrbSkinDef {
   name: string;
   perkTitle: string;
   perkDesc: string;
+  /** Detailed bullet-level ability breakdown for the Orbs drawer */
+  abilityBullets: readonly string[];
   unlockHint: string;
   coreColor: string;
   trailColor: string;
   perks: SkinPerks;
   isUnlocked: (stats: PersistentStats) => boolean;
+  getProgressText: (stats: PersistentStats) => string;
 }
 
 export interface SatelliteBlocker {
@@ -118,6 +125,16 @@ export interface EnergyShard {
   radius: number;
   collected: boolean;
   pulsePhase: number;
+}
+
+export interface ChronoCrystal {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  collected: boolean;
+  pulsePhase: number;
+  ringIndex: number;
 }
 
 export interface LaserGate {
@@ -198,6 +215,8 @@ export interface Orb {
   /** Flight capture tracking for closest-approach snapping */
   enteredRingId: number | null;
   minDistToEnteredRing: number;
+  /** Tracks closest distance to next target ring during flight for accurate ALMOST feedback */
+  minFlightDistToNext: number;
   /** Tracks obstacle IDs already grazed during the current flight */
   grazedIds: Set<number>;
   trail: TrailPoint[];
@@ -254,8 +273,20 @@ export interface Star {
   x: number; // normalized 0..1
   y: number; // normalized 0..1
   size: number;
-  depth: number; // parallax factor 0.15..0.6
+  depth: number; // parallax factor 0.1..0.6
   alpha: number;
+  layer: 0 | 1 | 2;
+  tint: string;
+}
+
+export interface ShootingStar {
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  vx: number; // normalized/sec
+  vy: number; // normalized/sec
+  length: number; // px
+  age: number;
+  maxAge: number;
 }
 
 export interface ShopTrailDef {
@@ -274,6 +305,16 @@ export interface ShopAudioDef {
   accent: string;
 }
 
+/** Persistent Top-3 leaderboard entry. Missing fields on migrated legacy saves stay null (never invented). */
+export interface LeaderboardEntry {
+  score: number;
+  date: string | null;
+  orb: OrbSkinId | null;
+  round: number | null;
+  bestStreak: number | null;
+  legacy?: boolean;
+}
+
 export interface PersistentStats {
   bestScore: number;
   dailyBestScore: number;
@@ -284,6 +325,10 @@ export interface PersistentStats {
   shards: number;
   bestGhost: GhostPoint[];
   dailyBestGhost: GhostPoint[];
+  /** Local Top 3 Endless scores */
+  topEndless: LeaderboardEntry[];
+  /** Local Top 3 Daily scores stored separately per YYYY-MM-DD date */
+  dailyTopByDate: Record<string, LeaderboardEntry[]>;
   selectedSkin: OrbSkinId;
   ownedTrails: TrailStyleId[];
   selectedTrail: TrailStyleId;
@@ -291,6 +336,8 @@ export interface PersistentStats {
   selectedAudioTheme: AudioThemeId;
   muted: boolean;
   musicMuted: boolean;
+  /** Optional sound/haptics for Personal-Best chase cues (5 away, 1 away, New Best) */
+  pbCuesAudioHaptics: boolean;
   onboardingCompleted: boolean;
   firstRunRecoveryUsed: boolean;
 }
@@ -307,17 +354,35 @@ export interface GameSnapshot {
   shards: number;
   runShards: number;
   score: number;
+  runElapsed: number;
   tier: number;
   tierLabel: string;
   bestScore: number;
   dailyBestScore: number;
+  runStartBestScore: number;
+  /** Remaining points to beat personal best, ONLY populated when 1..5 points away (null otherwise) */
+  pbRemaining: number | null;
   isNewBest: boolean;
+  /** Rank achieved on Game Over in Endless or Today's Daily Top 3 (1 | 2 | 3 | null) */
+  runRank: 1 | 2 | 3 | null;
+  topEndless: LeaderboardEntry[];
+  todayDailyTop: LeaderboardEntry[];
   streak: number;
   maxRunStreak: number;
   feverActive: boolean;
   feverShield: boolean;
+  /** Remaining slowed jumps from Chrono Crystal (0..3) */
+  chronoJumpsRemaining: number;
+  /** True while Chrono Crystal orbital slowdown is currently active */
+  chronoActive: boolean;
+  /** Number of Chrono Crystals collected during the current run */
+  chronoCollectedCount: number;
+  /** True if this run used Free Recovery or Chrono Crystal (protects Friend Challenge ghost fairness) */
+  runAssisted: boolean;
+  assistReasons: AssistReason[];
   medal: MedalTier;
   failReason: FailReason | null;
+  wasAlmostMiss: boolean;
   lastLaunchTiming: LaunchTimingFeedback | null;
   successfulJumps: number;
   tutorialActive: boolean;
@@ -332,6 +397,8 @@ export interface GameSnapshot {
   challengeOutcome: 'win' | 'tie' | 'loss' | null;
   paletteName: string;
   canRestart: boolean;
+  startGuardActive: boolean;
+  pbCuesAudioHaptics: boolean;
 }
 
 export type GameEventType =
@@ -345,10 +412,16 @@ export type GameEventType =
   | 'glitchWarn'
   | 'glitchFlip'
   | 'shard'
+  | 'chronoSpawn'
+  | 'chronoCollect'
+  | 'chronoSurvivedThree'
+  | 'chronoDeathAfter'
   | 'shieldSave'
   | 'freeRecovery'
   | 'timingFeedback'
   | 'pauseChange'
+  | 'pbClose5'
+  | 'pbClose1'
   | 'newBest'
   | 'decayWarn'
   | 'crash'
@@ -365,5 +438,9 @@ export interface GameEvent {
   timing?: LaunchTimingFeedback;
   paused?: boolean;
   isFirstJump?: boolean;
+  shardAmount?: number;
+  shardSource?: 'midflight' | 'round_up';
+  pbRemaining?: number;
+  jumpsAfterPickup?: number;
   snapshot?: GameSnapshot;
 }

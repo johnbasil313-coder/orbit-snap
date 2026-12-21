@@ -18,6 +18,7 @@ interface WireChallengePayload {
   mr: number; // max ring
   d: number; // duration in deciseconds
   g: [number, number, number, number][]; // [ringIndex, x*10, y*10, t*100]
+  a?: 1; // optional assisted-run marker (backward compatible with v1 tokens)
   k: string; // integrity signature
 }
 
@@ -31,7 +32,9 @@ function fnv1aHex(input: string): string {
 }
 
 function computeSignature(body: Omit<WireChallengePayload, 'k'>): string {
-  const canonical = JSON.stringify([body.v, body.id, body.s, body.n, body.sc, body.mr, body.d, body.g]);
+  const parts: unknown[] = [body.v, body.id, body.s, body.n, body.sc, body.mr, body.d, body.g];
+  if (body.a === 1) parts.push(1);
+  const canonical = JSON.stringify(parts);
   return fnv1aHex(`${INTEGRITY_SALT}|${canonical}`);
 }
 
@@ -92,6 +95,7 @@ export function encodeChallengeToken(input: {
   challengerName?: string;
   score: number;
   timeline: readonly GhostPoint[];
+  assisted?: boolean;
 }): string {
   const seed = input.seed.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'seed1';
   const score = Math.max(0, Math.min(MAX_PLAUSIBLE_SCORE, Math.floor(input.score)));
@@ -118,6 +122,7 @@ export function encodeChallengeToken(input: {
     mr: maxRing,
     d: duration,
     g,
+    ...(input.assisted ? { a: 1 as const } : {}),
   };
   const payload: WireChallengePayload = {
     ...body,
@@ -178,9 +183,15 @@ export function decodeChallengeToken(token: string): ChallengeParseResult {
     mr: parsed.mr,
     d: parsed.d,
     g: parsed.g,
+    ...(parsed.a === 1 ? { a: 1 as const } : {}),
   });
   if (parsed.k !== expectedSig) {
     return { ok: false, reason: 'Challenge signature mismatch (tampered link)' };
+  }
+
+  // Reject assisted runs from entering fair Ghost Challenges
+  if (parsed.a === 1) {
+    return { ok: false, reason: 'Assisted runs cannot be used as fair ghost challenges' };
   }
 
   // 2. Plausibility & physics bounds validation

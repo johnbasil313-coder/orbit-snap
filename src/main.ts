@@ -7,14 +7,21 @@ import {
   encodeChallengeToken,
   extractChallengeTokenFromUrl,
 } from './game/challenge';
-import { ORB_SKINS, SHOP_AUDIO_THEMES, SHOP_TRAILS } from './game/constants';
+import {
+  AIM_ASSIST_JUMP_COUNT,
+  CHRONO_DURATION_JUMPS,
+  ORB_SKINS,
+  SHOP_AUDIO_THEMES,
+  SHOP_TRAILS,
+  getSkinDef,
+} from './game/constants';
 import { OrbitSnapEngine } from './game/engine';
 import { HapticsManager } from './game/haptics';
 import { initNativeBridge } from './game/native';
 import { PerformanceMonitor } from './game/performance';
 import { OrbitSnapRenderer } from './game/renderer';
-import { formatShareCard, formatShotGrid } from './game/share';
-import type { FailReason, GameSnapshot, MedalTier } from './game/types';
+import { deliverShareOrCopy, formatShareCard, formatShotGrid } from './game/share';
+import type { FailReason, GameSnapshot, LeaderboardEntry, MedalTier } from './game/types';
 
 function mustGet<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -23,6 +30,7 @@ function mustGet<T extends HTMLElement>(id: string): T {
 }
 
 const canvas = mustGet<HTMLCanvasElement>('game-canvas');
+const hudBestPill = mustGet<HTMLButtonElement>('hud-best-pill');
 const hudBest = mustGet<HTMLSpanElement>('hud-best');
 const hudShardPill = mustGet<HTMLDivElement>('hud-shard-pill');
 const hudShards = mustGet<HTMLSpanElement>('hud-shards');
@@ -30,6 +38,9 @@ const hudTierPill = mustGet<HTMLDivElement>('hud-tier-pill');
 const hudTierText = mustGet<HTMLSpanElement>('hud-tier-text');
 const hudChallengePill = mustGet<HTMLDivElement>('hud-challenge-pill');
 const hudScore = mustGet<HTMLDivElement>('hud-score');
+const hudPbPill = mustGet<HTMLDivElement>('hud-pb-pill');
+const hudChronoPill = mustGet<HTMLDivElement>('hud-chrono-pill');
+const hudChronoPips = mustGet<HTMLSpanElement>('hud-chrono-pips');
 const hudPacePill = mustGet<HTMLDivElement>('hud-pace-pill');
 const hudStreakPill = mustGet<HTMLDivElement>('hud-streak-pill');
 const hudStreakText = mustGet<HTMLSpanElement>('hud-streak-text');
@@ -38,6 +49,7 @@ const recoveryBadge = mustGet<HTMLDivElement>('recovery-badge');
 const tierBanner = mustGet<HTMLDivElement>('tier-banner');
 const globalToast = mustGet<HTMLDivElement>('global-toast');
 
+const recordsBtn = mustGet<HTMLButtonElement>('records-btn');
 const analyticsBtn = mustGet<HTMLButtonElement>('analytics-btn');
 const pauseBtn = mustGet<HTMLButtonElement>('pause-btn');
 const musicBtn = mustGet<HTMLButtonElement>('music-btn');
@@ -49,18 +61,17 @@ const iconSoundOn = mustGet<HTMLElement>('icon-sound-on');
 const iconSoundOff = mustGet<HTMLElement>('icon-sound-off');
 
 const titleOverlay = mustGet<HTMLElement>('title-overlay');
-const titleBestBadge = mustGet<HTMLDivElement>('title-best-badge');
-const titleBestLabel = mustGet<HTMLSpanElement>('title-best-label');
-const titleBestValue = mustGet<HTMLElement>('title-best-value');
 const titleChallengeBanner = mustGet<HTMLDivElement>('title-challenge-banner');
 const titleChallengeText = mustGet<HTMLSpanElement>('title-challenge-text');
 const titleChallengeExit = mustGet<HTMLButtonElement>('title-challenge-exit');
-const tapCtaLabel = mustGet<HTMLSpanElement>('tap-cta-label');
-const modeEndlessBtn = mustGet<HTMLButtonElement>('mode-endless-btn');
-const modeDailyBtn = mustGet<HTMLButtonElement>('mode-daily-btn');
+const orbPickerBtn = mustGet<HTMLButtonElement>('orb-picker-btn');
+const activeOrbDot = mustGet<HTMLSpanElement>('active-orb-dot');
+const activeOrbName = mustGet<HTMLElement>('active-orb-name');
+const activeOrbDesc = mustGet<HTMLSpanElement>('active-orb-desc');
+const playBtn = mustGet<HTMLButtonElement>('play-btn');
+const homeDailyBtn = mustGet<HTMLButtonElement>('home-daily-btn');
+const homeChallengeBtn = mustGet<HTMLButtonElement>('home-challenge-btn');
 const shopOpenBtn = mustGet<HTMLButtonElement>('shop-open-btn');
-const skinBar = mustGet<HTMLDivElement>('skin-bar');
-const skinHint = mustGet<HTMLParagraphElement>('skin-hint');
 
 const pauseOverlay = mustGet<HTMLElement>('pause-overlay');
 const resumeBtn = mustGet<HTMLButtonElement>('resume-btn');
@@ -71,14 +82,38 @@ const shopOverlay = mustGet<HTMLElement>('shop-overlay');
 const shopCloseBtn = mustGet<HTMLButtonElement>('shop-close-btn');
 const shopShardsEl = mustGet<HTMLSpanElement>('shop-shards');
 const shopToast = mustGet<HTMLParagraphElement>('shop-toast');
+const shopTabOrbs = mustGet<HTMLButtonElement>('shop-tab-orbs');
+const shopTabTrails = mustGet<HTMLButtonElement>('shop-tab-trails');
+const shopTabMusic = mustGet<HTMLButtonElement>('shop-tab-music');
+const shopPanelOrbs = mustGet<HTMLDivElement>('shop-panel-orbs');
+const shopPanelTrails = mustGet<HTMLDivElement>('shop-panel-trails');
+const shopPanelMusic = mustGet<HTMLDivElement>('shop-panel-music');
+const shopOrbsList = mustGet<HTMLDivElement>('shop-orbs-list');
 const shopTrailsList = mustGet<HTMLDivElement>('shop-trails-list');
 const shopAudioList = mustGet<HTMLDivElement>('shop-audio-list');
+
+const recordsOverlay = mustGet<HTMLElement>('records-overlay');
+const recordsCloseBtn = mustGet<HTMLButtonElement>('records-close-btn');
+const recordsTabEndless = mustGet<HTMLButtonElement>('records-tab-endless');
+const recordsTabDaily = mustGet<HTMLButtonElement>('records-tab-daily');
+const recordsDailyDateRow = mustGet<HTMLDivElement>('records-daily-date-row');
+const recordsDateSelect = mustGet<HTMLSelectElement>('records-date-select');
+const recordsList = mustGet<HTMLDivElement>('records-list');
+const pbCuesToggleBtn = mustGet<HTMLButtonElement>('pb-cues-toggle-btn');
+
+const challengeOverlay = mustGet<HTMLElement>('challenge-overlay');
+const challengeCloseBtn = mustGet<HTMLButtonElement>('challenge-close-btn');
+const challengeModalToast = mustGet<HTMLParagraphElement>('challenge-modal-toast');
+const challengeLinkInput = mustGet<HTMLInputElement>('challenge-link-input');
+const challengeLoadBtn = mustGet<HTMLButtonElement>('challenge-load-btn');
 
 const analyticsOverlay = mustGet<HTMLElement>('analytics-overlay');
 const analyticsCloseBtn = mustGet<HTMLButtonElement>('analytics-close-btn');
 const analyticsOptBtn = mustGet<HTMLButtonElement>('analytics-opt-btn');
 const analyticsToast = mustGet<HTMLParagraphElement>('analytics-toast');
 const analyticsKpiGrid = mustGet<HTMLDivElement>('analytics-kpi-grid');
+const analyticsChronoGrid = mustGet<HTMLDivElement>('analytics-chrono-grid');
+const analyticsEconomyGrid = mustGet<HTMLDivElement>('analytics-economy-grid');
 const analyticsFailBars = mustGet<HTMLDivElement>('analytics-fail-bars');
 const analyticsMetaRow = mustGet<HTMLDivElement>('analytics-meta-row');
 const analyticsExportJsonBtn = mustGet<HTMLButtonElement>('analytics-export-json');
@@ -93,6 +128,7 @@ const challengeResultTitle = mustGet<HTMLSpanElement>('challenge-result-title');
 const challengeResultScores = mustGet<HTMLSpanElement>('challenge-result-scores');
 const finalScoreEl = mustGet<HTMLDivElement>('final-score');
 const newBestTag = mustGet<HTMLDivElement>('new-best-tag');
+const rankBadge = mustGet<HTMLDivElement>('rank-badge');
 const medalRow = mustGet<HTMLDivElement>('medal-row');
 const medalBadge = mustGet<HTMLSpanElement>('medal-badge');
 const medalLabel = mustGet<HTMLSpanElement>('medal-label');
@@ -107,7 +143,9 @@ const shotStripCount = mustGet<HTMLSpanElement>('shot-strip-count');
 const shotStripEl = mustGet<HTMLDivElement>('shot-strip');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
 const challengeBtn = mustGet<HTMLButtonElement>('challenge-btn');
+const challengeFairnessNote = mustGet<HTMLParagraphElement>('challenge-fairness-note');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
+const gameoverTop3Btn = mustGet<HTMLButtonElement>('gameover-top3-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
 const shareToast = mustGet<HTMLParagraphElement>('share-toast');
 
@@ -121,6 +159,7 @@ const sound = new SoundEngine(
   engine.stats.musicMuted,
   engine.stats.selectedAudioTheme
 );
+sound.setPbCuesEnabled(engine.stats.pbCuesAudioHaptics);
 
 // Apply detected initial quality profile to renderer & engine
 const initialProfile = perfMonitor.getProfile();
@@ -134,12 +173,18 @@ let lastDisplayedShards = -1;
 let scorePopTimeout: number | null = null;
 let shardPopTimeout: number | null = null;
 let tierBannerTimeout: number | null = null;
-let skinHintTimeout: number | null = null;
 let shopToastTimeout: number | null = null;
 let analyticsToastTimeout: number | null = null;
+let challengeToastTimeout: number | null = null;
+let shareToastTimeout: number | null = null;
 let globalToastTimeout: number | null = null;
-let shopOpen = false;
-let analyticsOpen = false;
+
+type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics';
+let activeModal: ActiveModal = 'none';
+let activeShopTab: 'orbs' | 'trails' | 'music' = 'orbs';
+let activeRecordsTab: 'endless' | 'daily' = 'endless';
+let selectedDailyRecordDate = engine.stats.dailyDate;
+
 let runStartedFromRetry = false;
 let trackedCurrentRun = false;
 
@@ -166,12 +211,25 @@ const MEDAL_LABELS: Record<Exclude<MedalTier, 'none'>, string> = {
   prism: 'PRISM MEDAL',
 };
 
+function isAnyModalOpen(): boolean {
+  return activeModal !== 'none';
+}
+
 function showGlobalToast(message: string, isWarn = false): void {
   globalToast.textContent = message;
   globalToast.classList.toggle('warn', isWarn);
   globalToast.classList.remove('hidden');
   if (globalToastTimeout !== null) window.clearTimeout(globalToastTimeout);
   globalToastTimeout = window.setTimeout(() => globalToast.classList.add('hidden'), 2800);
+}
+
+function showShareFeedback(message: string, style: 'ok' | 'muted' | 'warn'): void {
+  shareToast.textContent = message;
+  shareToast.classList.remove('hidden', 'warn', 'muted');
+  if (style === 'warn') shareToast.classList.add('warn');
+  else if (style === 'muted') shareToast.classList.add('muted');
+  if (shareToastTimeout !== null) window.clearTimeout(shareToastTimeout);
+  shareToastTimeout = window.setTimeout(() => shareToast.classList.add('hidden'), 2600);
 }
 
 function syncAudioIcons(): void {
@@ -196,22 +254,23 @@ function showTierBanner(tier: number, label: string): void {
   }, 2200);
 }
 
-function showSkinHint(message: string): void {
-  skinHint.textContent = message;
-  skinHint.classList.remove('hidden');
-  if (skinHintTimeout !== null) window.clearTimeout(skinHintTimeout);
-  skinHintTimeout = window.setTimeout(() => {
-    skinHintTimeout = null;
-    renderSkinBar();
-  }, 2400);
-}
-
 function showShopToast(message: string, isWarn = false): void {
   shopToast.textContent = message;
   shopToast.classList.toggle('warn', isWarn);
   shopToast.classList.remove('hidden');
   if (shopToastTimeout !== null) window.clearTimeout(shopToastTimeout);
   shopToastTimeout = window.setTimeout(() => shopToast.classList.add('hidden'), 2200);
+}
+
+function showChallengeModalToast(message: string, isWarn = false): void {
+  challengeModalToast.textContent = message;
+  challengeModalToast.classList.toggle('warn', isWarn);
+  challengeModalToast.classList.remove('hidden');
+  if (challengeToastTimeout !== null) window.clearTimeout(challengeToastTimeout);
+  challengeToastTimeout = window.setTimeout(
+    () => challengeModalToast.classList.add('hidden'),
+    2600
+  );
 }
 
 function showAnalyticsToast(message: string): void {
@@ -221,25 +280,326 @@ function showAnalyticsToast(message: string): void {
   analyticsToastTimeout = window.setTimeout(() => analyticsToast.classList.add('hidden'), 2200);
 }
 
-function setShopOpen(open: boolean): void {
-  shopOpen = open;
-  if (open) setAnalyticsOpen(false);
-  shopOverlay.classList.toggle('hidden', !open);
-  if (open) {
+function setActiveModal(modal: ActiveModal): void {
+  activeModal = modal;
+  shopOverlay.classList.toggle('hidden', modal !== 'shop');
+  recordsOverlay.classList.toggle('hidden', modal !== 'records');
+  challengeOverlay.classList.toggle('hidden', modal !== 'challenge');
+  analyticsOverlay.classList.toggle('hidden', modal !== 'analytics');
+
+  if (modal === 'shop') {
     shopToast.classList.add('hidden');
     renderShopModal();
-  }
-}
-
-function setAnalyticsOpen(open: boolean): void {
-  analyticsOpen = open;
-  if (open) shopOpen = false;
-  shopOverlay.classList.toggle('hidden', !shopOpen);
-  analyticsOverlay.classList.toggle('hidden', !open);
-  if (open) {
+  } else if (modal === 'records') {
+    renderRecordsModal();
+  } else if (modal === 'challenge') {
+    challengeModalToast.classList.add('hidden');
+    challengeLinkInput.value = '';
+  } else if (modal === 'analytics') {
     analyticsToast.classList.add('hidden');
     renderAnalyticsDashboard();
   }
+}
+
+function setShopTab(tab: 'orbs' | 'trails' | 'music'): void {
+  activeShopTab = tab;
+  shopTabOrbs.classList.toggle('active', tab === 'orbs');
+  shopTabOrbs.setAttribute('aria-selected', String(tab === 'orbs'));
+  shopTabTrails.classList.toggle('active', tab === 'trails');
+  shopTabTrails.setAttribute('aria-selected', String(tab === 'trails'));
+  shopTabMusic.classList.toggle('active', tab === 'music');
+  shopTabMusic.setAttribute('aria-selected', String(tab === 'music'));
+
+  shopPanelOrbs.classList.toggle('hidden', tab !== 'orbs');
+  shopPanelTrails.classList.toggle('hidden', tab !== 'trails');
+  shopPanelMusic.classList.toggle('hidden', tab !== 'music');
+}
+
+function renderActiveOrbSummary(): void {
+  const skin = getSkinDef(engine.stats.selectedSkin);
+  activeOrbDot.style.background =
+    skin.id === 'prism'
+      ? 'linear-gradient(135deg, #38f2ff, #ff3ef2, #ffe156)'
+      : skin.coreColor;
+  activeOrbDot.style.boxShadow = `0 0 10px ${skin.coreColor}`;
+  activeOrbName.textContent = `${skin.name} • ${skin.perkTitle}`;
+  activeOrbDesc.textContent =
+    engine.mode === 'challenge'
+      ? 'Fair Play: neutral physics in Challenge'
+      : skin.perkDesc;
+}
+
+function renderShopModal(): void {
+  shopShardsEl.textContent = String(engine.stats.shards);
+  setShopTab(activeShopTab);
+
+  // 1. Orbs (full clear ability breakdown + exact unlock requirements & live progress)
+  shopOrbsList.innerHTML = '';
+  for (const skin of ORB_SKINS) {
+    const unlocked = skin.isUnlocked(engine.stats);
+    const equipped = engine.stats.selectedSkin === skin.id;
+
+    const card = document.createElement('div');
+    card.className = `orb-card${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}`;
+
+    const top = document.createElement('div');
+    top.className = 'orb-card-top';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'orb-card-title';
+
+    const dot = document.createElement('span');
+    dot.className = 'skin-dot';
+    dot.style.background =
+      skin.id === 'prism'
+        ? 'linear-gradient(135deg, #38f2ff, #ff3ef2, #ffe156)'
+        : skin.coreColor;
+    dot.style.boxShadow = `0 0 10px ${skin.coreColor}`;
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'orb-card-name';
+    nameEl.textContent = skin.name;
+
+    const tagEl = document.createElement('span');
+    tagEl.className = 'orb-card-tag';
+    tagEl.textContent = skin.perkTitle;
+
+    titleWrap.append(dot, nameEl, tagEl);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${equipped ? ' equipped' : unlocked ? '' : ' unaffordable'}`;
+    btn.textContent = equipped ? 'EQUIPPED' : unlocked ? 'EQUIP' : 'LOCKED';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      if (unlocked) {
+        engine.selectSkin(skin.id);
+        showShopToast(`Equipped ${skin.name} (${skin.perkTitle})`);
+        renderShopModal();
+        renderActiveOrbSummary();
+      } else {
+        showShopToast(`Unlock: ${skin.unlockHint} (${skin.getProgressText(engine.stats)})`, true);
+      }
+    });
+
+    top.append(titleWrap, btn);
+
+    const ul = document.createElement('ul');
+    ul.className = 'orb-bullets';
+    for (const bullet of skin.abilityBullets) {
+      const li = document.createElement('li');
+      li.textContent = bullet;
+      ul.appendChild(li);
+    }
+
+    const unlockRow = document.createElement('div');
+    unlockRow.className = 'orb-unlock-row';
+    const reqSpan = document.createElement('span');
+    reqSpan.textContent = unlocked ? `✓ ${skin.unlockHint}` : `🔒 ${skin.unlockHint}`;
+    const progSpan = document.createElement('span');
+    progSpan.textContent = skin.getProgressText(engine.stats);
+    unlockRow.append(reqSpan, progSpan);
+
+    card.append(top, ul, unlockRow);
+    shopOrbsList.appendChild(card);
+  }
+
+  // 2. Cosmetic Orb Trails (prices unchanged)
+  shopTrailsList.innerHTML = '';
+  for (const trail of SHOP_TRAILS) {
+    const owned = engine.stats.ownedTrails.includes(trail.id);
+    const equipped = engine.stats.selectedTrail === trail.id;
+    const canAfford = engine.stats.shards >= trail.cost;
+
+    const row = document.createElement('div');
+    row.className = `shop-item${equipped ? ' equipped' : ''}`;
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+
+    const swatch = document.createElement('span');
+    swatch.className = 'shop-swatch';
+    swatch.style.background = trail.accent;
+    swatch.style.boxShadow = `0 0 10px ${trail.accent}`;
+
+    const text = document.createElement('div');
+    text.className = 'shop-item-text';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'shop-item-name';
+    nameEl.textContent = trail.name;
+    const descEl = document.createElement('span');
+    descEl.className = 'shop-item-desc';
+    descEl.textContent = trail.desc;
+    text.append(nameEl, descEl);
+    info.append(swatch, text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${
+      equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
+    }`;
+    btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `◆ ${trail.cost}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      const res = engine.buyOrEquipTrail(trail.id);
+      if (res.ok) {
+        if (res.bought) {
+          sound.playShopUnlock();
+          analytics.trackShardsSpent(trail.cost, 'trail', trail.id, engine.stats.shards);
+          showShopToast(`Unlocked ${trail.name}!`);
+        } else {
+          showShopToast(`Equipped ${trail.name}`);
+        }
+        renderShopModal();
+      } else {
+        showShopToast(res.reason ?? 'Not enough shards', true);
+      }
+    });
+
+    row.append(info, btn);
+    shopTrailsList.appendChild(row);
+  }
+
+  // 3. Alternate Web Audio Synth Themes (prices unchanged)
+  shopAudioList.innerHTML = '';
+  for (const theme of SHOP_AUDIO_THEMES) {
+    const owned = engine.stats.ownedAudioThemes.includes(theme.id);
+    const equipped = engine.stats.selectedAudioTheme === theme.id;
+    const canAfford = engine.stats.shards >= theme.cost;
+
+    const row = document.createElement('div');
+    row.className = `shop-item${equipped ? ' equipped' : ''}`;
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+
+    const swatch = document.createElement('span');
+    swatch.className = 'shop-swatch';
+    swatch.style.background = theme.accent;
+    swatch.style.boxShadow = `0 0 10px ${theme.accent}`;
+
+    const text = document.createElement('div');
+    text.className = 'shop-item-text';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'shop-item-name';
+    nameEl.textContent = theme.name;
+    const descEl = document.createElement('span');
+    descEl.className = 'shop-item-desc';
+    descEl.textContent = theme.desc;
+    text.append(nameEl, descEl);
+    info.append(swatch, text);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shop-action-btn${
+      equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
+    }`;
+    btn.textContent = equipped ? 'PLAYING' : owned ? 'EQUIP' : `◆ ${theme.cost}`;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      const res = engine.buyOrEquipAudioTheme(theme.id);
+      if (res.ok) {
+        sound.setTheme(theme.id);
+        if (res.bought) {
+          sound.playShopUnlock();
+          analytics.trackShardsSpent(theme.cost, 'audio', theme.id, engine.stats.shards);
+          showShopToast(`Unlocked ${theme.name} synth!`);
+        } else {
+          showShopToast(`Now playing: ${theme.name}`);
+        }
+        renderShopModal();
+      } else {
+        showShopToast(res.reason ?? 'Not enough shards', true);
+      }
+    });
+
+    row.append(info, btn);
+    shopAudioList.appendChild(row);
+  }
+}
+
+function renderRecordsModal(): void {
+  recordsTabEndless.classList.toggle('active', activeRecordsTab === 'endless');
+  recordsTabEndless.setAttribute('aria-selected', String(activeRecordsTab === 'endless'));
+  recordsTabDaily.classList.toggle('active', activeRecordsTab === 'daily');
+  recordsTabDaily.setAttribute('aria-selected', String(activeRecordsTab === 'daily'));
+
+  pbCuesToggleBtn.textContent = engine.stats.pbCuesAudioHaptics ? 'ON' : 'OFF';
+  pbCuesToggleBtn.classList.toggle('equipped', engine.stats.pbCuesAudioHaptics);
+  pbCuesToggleBtn.setAttribute('aria-pressed', String(engine.stats.pbCuesAudioHaptics));
+
+  let entries: LeaderboardEntry[] = [];
+  if (activeRecordsTab === 'daily') {
+    recordsDailyDateRow.classList.remove('hidden');
+    const savedDates = Object.keys(engine.stats.dailyTopByDate).sort((a, b) => b.localeCompare(a));
+    if (!savedDates.includes(engine.stats.dailyDate)) {
+      savedDates.unshift(engine.stats.dailyDate);
+    }
+    if (!savedDates.includes(selectedDailyRecordDate)) {
+      selectedDailyRecordDate = engine.stats.dailyDate;
+    }
+    recordsDateSelect.innerHTML = '';
+    for (const d of savedDates) {
+      const opt = document.createElement('option');
+      opt.value = d;
+      opt.textContent = d === engine.stats.dailyDate ? `${d} (Today)` : d;
+      opt.selected = d === selectedDailyRecordDate;
+      recordsDateSelect.appendChild(opt);
+    }
+    entries = engine.stats.dailyTopByDate[selectedDailyRecordDate] ?? [];
+  } else {
+    recordsDailyDateRow.classList.add('hidden');
+    entries = engine.stats.topEndless;
+  }
+
+  recordsList.innerHTML = '';
+  if (entries.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'records-empty';
+    empty.textContent =
+      activeRecordsTab === 'daily'
+        ? `No Daily runs recorded for ${selectedDailyRecordDate} yet.`
+        : 'No Endless runs recorded yet. Tap PLAY to set your first Top 3!';
+    recordsList.appendChild(empty);
+    return;
+  }
+
+  const medals = ['🥇', '🥈', '🥉'];
+  entries.forEach((entry, idx) => {
+    const row = document.createElement('div');
+    row.className = `record-row${idx === 0 ? ' rank-1' : ''}`;
+
+    const rankEl = document.createElement('div');
+    rankEl.className = 'record-rank';
+    rankEl.textContent = medals[idx] ?? `#${idx + 1}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'record-meta';
+    const orbText = entry.orb ? entry.orb.toUpperCase() : '—';
+    const roundText = entry.round !== null ? `R${entry.round}` : 'R—';
+    const streakText = entry.bestStreak !== null ? `${entry.bestStreak}× streak` : '— streak';
+    const dateText = entry.date ?? 'Prior record';
+
+    const mainLine = document.createElement('span');
+    mainLine.className = 'record-meta-main';
+    mainLine.textContent = `${orbText} • ${roundText} • ${streakText}`;
+
+    const subLine = document.createElement('span');
+    subLine.className = 'record-meta-sub';
+    subLine.textContent = dateText;
+
+    meta.append(mainLine, subLine);
+
+    const scoreEl = document.createElement('div');
+    scoreEl.className = 'record-score';
+    scoreEl.textContent = String(entry.score);
+
+    row.append(rankEl, meta, scoreEl);
+    recordsList.appendChild(row);
+  });
 }
 
 function renderAnalyticsDashboard(): void {
@@ -264,9 +624,9 @@ function renderAnalyticsDashboard(): void {
       accent: s.firstJumpSuccessRate >= 0.7,
     },
     {
-      label: 'RETRY RATE',
-      value: s.totalRuns > 0 ? pct(s.retryRate) : '—',
-      sub: `${s.retryRuns}/${s.totalRuns} instant retries`,
+      label: '2ND GAME / RETRY',
+      value: s.sessionsCount > 0 ? pct(s.secondGameRate) : '—',
+      sub: `${s.secondGameSessions} 2nd-game • ${pct(s.retryRate)} retry`,
     },
     {
       label: 'AVG SESSION',
@@ -281,12 +641,12 @@ function renderAnalyticsDashboard(): void {
     {
       label: 'DAILY PARTICIPATION',
       value: `${s.dailyRuns} runs`,
-      sub: `${s.dailyParticipationDays} active days (${pct(s.dailyParticipationRate)})`,
+      sub: `${s.dailyParticipationDays} days (${pct(s.dailyParticipationRate)})`,
     },
     {
       label: 'SHARES & CHALLENGES',
       value: `${s.sharesCount}`,
-      sub: `${s.challengesCreated} links • ${s.challengeWins} rival wins`,
+      sub: `${s.challengesOpened} opened • ${s.challengeWins} beaten`,
     },
   ];
 
@@ -305,6 +665,57 @@ function renderAnalyticsDashboard(): void {
     sub.textContent = kpi.sub;
     card.append(lbl, val, sub);
     analyticsKpiGrid.appendChild(card);
+  }
+
+  // Chrono Crystal experiment metrics & R2+ cohort comparison
+  const chronoRows: [string, string][] = [
+    ['Spawned / Collected', `${s.powerupSpawned} / ${s.powerupCollected} (${pct(s.powerupCollectRate)})`],
+    ['Next-3-Jump Survival', `${s.powerupSurvivedThree}/${s.powerupSurvivedThree + s.powerupDeathsWithinThree} (${pct(s.powerupThreeJumpSurvivalRate)})`],
+    [
+      'R2+ With Pickup',
+      s.r2PlusWithPickup.runs > 0
+        ? `${s.r2PlusWithPickup.avgScore.toFixed(1)} pts (${s.r2PlusWithPickup.runs})`
+        : '— (0)',
+    ],
+    [
+      'R2+ Without Pickup',
+      s.r2PlusWithoutPickup.runs > 0
+        ? `${s.r2PlusWithoutPickup.avgScore.toFixed(1)} pts (${s.r2PlusWithoutPickup.runs})`
+        : '— (0)',
+    ],
+  ];
+  analyticsChronoGrid.innerHTML = '';
+  for (const [k, v] of chronoRows) {
+    const item = document.createElement('div');
+    item.className = 'analytics-meta-item';
+    const ks = document.createElement('span');
+    ks.textContent = k;
+    const vs = document.createElement('strong');
+    vs.textContent = v;
+    item.append(ks, vs);
+    analyticsChronoGrid.appendChild(item);
+  }
+
+  // Economy measurement (before tuning prices)
+  const econRows: [string, string][] = [
+    ['Shards Earned / Spent', `${s.shardsEarnedTotal} / ${s.shardsSpentTotal}`],
+    ['Shards / Active Hr', s.shardsPerActiveHour > 0 ? `${s.shardsPerActiveHour.toFixed(1)} ◆/hr` : '—'],
+    [
+      'Time to 1st Buy',
+      s.firstPurchaseActiveSeconds !== null ? dur(s.firstPurchaseActiveSeconds) : 'Not yet',
+    ],
+    ['Purchases', `${s.purchasesCount}`],
+  ];
+  analyticsEconomyGrid.innerHTML = '';
+  for (const [k, v] of econRows) {
+    const item = document.createElement('div');
+    item.className = 'analytics-meta-item';
+    const ks = document.createElement('span');
+    ks.textContent = k;
+    const vs = document.createElement('strong');
+    vs.textContent = v;
+    item.append(ks, vs);
+    analyticsEconomyGrid.appendChild(item);
   }
 
   // Failure reasons horizontal bar chart
@@ -360,175 +771,6 @@ function renderAnalyticsDashboard(): void {
   }
 }
 
-function renderShopModal(): void {
-  shopShardsEl.textContent = String(engine.stats.shards);
-
-  // 1. Cosmetic Orb Trails
-  shopTrailsList.innerHTML = '';
-  for (const trail of SHOP_TRAILS) {
-    const owned = engine.stats.ownedTrails.includes(trail.id);
-    const equipped = engine.stats.selectedTrail === trail.id;
-    const canAfford = engine.stats.shards >= trail.cost;
-
-    const row = document.createElement('div');
-    row.className = `shop-item${equipped ? ' equipped' : ''}`;
-
-    const info = document.createElement('div');
-    info.className = 'shop-item-info';
-
-    const swatch = document.createElement('span');
-    swatch.className = 'shop-swatch';
-    swatch.style.background = trail.accent;
-    swatch.style.boxShadow = `0 0 10px ${trail.accent}`;
-
-    const text = document.createElement('div');
-    text.className = 'shop-item-text';
-    const nameEl = document.createElement('span');
-    nameEl.className = 'shop-item-name';
-    nameEl.textContent = trail.name;
-    const descEl = document.createElement('span');
-    descEl.className = 'shop-item-desc';
-    descEl.textContent = trail.desc;
-    text.append(nameEl, descEl);
-    info.append(swatch, text);
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `shop-action-btn${
-      equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
-    }`;
-    btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `◆ ${trail.cost}`;
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sound.unlock();
-      const res = engine.buyOrEquipTrail(trail.id);
-      if (res.ok) {
-        if (res.bought) {
-          sound.playShopUnlock();
-          showShopToast(`Unlocked ${trail.name}!`);
-        } else {
-          showShopToast(`Equipped ${trail.name}`);
-        }
-        renderShopModal();
-      } else {
-        showShopToast(res.reason ?? 'Not enough shards', true);
-      }
-    });
-
-    row.append(info, btn);
-    shopTrailsList.appendChild(row);
-  }
-
-  // 2. Alternate Web Audio Synth Themes
-  shopAudioList.innerHTML = '';
-  for (const theme of SHOP_AUDIO_THEMES) {
-    const owned = engine.stats.ownedAudioThemes.includes(theme.id);
-    const equipped = engine.stats.selectedAudioTheme === theme.id;
-    const canAfford = engine.stats.shards >= theme.cost;
-
-    const row = document.createElement('div');
-    row.className = `shop-item${equipped ? ' equipped' : ''}`;
-
-    const info = document.createElement('div');
-    info.className = 'shop-item-info';
-
-    const swatch = document.createElement('span');
-    swatch.className = 'shop-swatch';
-    swatch.style.background = theme.accent;
-    swatch.style.boxShadow = `0 0 10px ${theme.accent}`;
-
-    const text = document.createElement('div');
-    text.className = 'shop-item-text';
-    const nameEl = document.createElement('span');
-    nameEl.className = 'shop-item-name';
-    nameEl.textContent = theme.name;
-    const descEl = document.createElement('span');
-    descEl.className = 'shop-item-desc';
-    descEl.textContent = theme.desc;
-    text.append(nameEl, descEl);
-    info.append(swatch, text);
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `shop-action-btn${
-      equipped ? ' equipped' : owned ? '' : ` buy${canAfford ? '' : ' unaffordable'}`
-    }`;
-    btn.textContent = equipped ? 'PLAYING' : owned ? 'EQUIP' : `◆ ${theme.cost}`;
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sound.unlock();
-      const res = engine.buyOrEquipAudioTheme(theme.id);
-      if (res.ok) {
-        sound.setTheme(theme.id);
-        if (res.bought) {
-          sound.playShopUnlock();
-          showShopToast(`Unlocked ${theme.name} synth!`);
-        } else {
-          showShopToast(`Now playing: ${theme.name}`);
-        }
-        renderShopModal();
-      } else {
-        showShopToast(res.reason ?? 'Not enough shards', true);
-      }
-    });
-
-    row.append(info, btn);
-    shopAudioList.appendChild(row);
-  }
-}
-
-function renderSkinBar(): void {
-  skinBar.innerHTML = '';
-  const activeSkin = ORB_SKINS.find((s) => s.id === engine.stats.selectedSkin) ?? ORB_SKINS[0];
-
-  for (const skin of ORB_SKINS) {
-    const unlocked = skin.isUnlocked(engine.stats);
-    const selected = engine.stats.selectedSkin === skin.id;
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `skin-chip${selected ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
-    btn.setAttribute('aria-pressed', String(selected));
-    btn.title = unlocked
-      ? `${skin.name} (${skin.perkTitle}): ${skin.perkDesc}`
-      : `Locked (${skin.unlockHint}) — ${skin.perkDesc}`;
-
-    const dot = document.createElement('span');
-    dot.className = 'skin-dot';
-    dot.style.background =
-      skin.id === 'prism'
-        ? 'linear-gradient(135deg, #38f2ff, #ff3ef2, #ffe156)'
-        : skin.coreColor;
-    dot.style.boxShadow = `0 0 8px ${skin.coreColor}`;
-
-    const label = document.createElement('span');
-    label.textContent = unlocked ? skin.name : `🔒 ${skin.name}`;
-
-    btn.append(dot, label);
-    btn.addEventListener('pointerdown', (e) => e.stopPropagation());
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sound.unlock();
-      if (unlocked) {
-        engine.selectSkin(skin.id);
-        renderSkinBar();
-      } else {
-        showSkinHint(`🔒 ${skin.unlockHint} → ${skin.perkDesc}`);
-      }
-    });
-    skinBar.appendChild(btn);
-  }
-
-  // Always show active skin's perk (or fair-play notice for Daily / Challenge)
-  if (skinHintTimeout === null) {
-    skinHint.textContent =
-      engine.mode === 'daily' || engine.mode === 'challenge'
-        ? `FAIR PLAY: ${activeSkin.name} visuals • equal physics`
-        : `${activeSkin.perkTitle}: ${activeSkin.perkDesc}`;
-    skinHint.classList.remove('hidden');
-  }
-}
-
 function syncUI(snap: GameSnapshot): void {
   const activeBest =
     snap.mode === 'challenge' && snap.challenge
@@ -549,7 +791,7 @@ function syncUI(snap: GameSnapshot): void {
     }
     lastDisplayedShards = snap.shards;
   }
-  if (shopOpen) {
+  if (activeModal === 'shop') {
     shopShardsEl.textContent = String(snap.shards);
   }
 
@@ -569,7 +811,28 @@ function syncUI(snap: GameSnapshot): void {
   hudScore.classList.toggle('hidden', snap.phase !== 'playing');
   hudScore.classList.toggle('fever', snap.feverActive);
 
-  // Analytics icon visible on title screen; Pause icon visible during gameplay
+  // Subtle Personal-Best progress pill ONLY in final 5 points (1..5 remaining)
+  if (snap.phase === 'playing' && snap.pbRemaining !== null) {
+    hudPbPill.textContent =
+      snap.pbRemaining === 1 ? '★ 1 TO BEST!' : `★ ${snap.pbRemaining} TO BEST`;
+    hudPbPill.classList.toggle('urgent', snap.pbRemaining === 1);
+    hudPbPill.classList.remove('hidden');
+  } else {
+    hudPbPill.classList.add('hidden');
+  }
+
+  // Chrono Crystal 3-pip remaining indicator in HUD
+  if (snap.phase === 'playing' && snap.chronoJumpsRemaining > 0) {
+    const filled = '◆'.repeat(snap.chronoJumpsRemaining);
+    const empty = '◇'.repeat(Math.max(0, CHRONO_DURATION_JUMPS - snap.chronoJumpsRemaining));
+    hudChronoPips.textContent = `${filled}${empty}`;
+    hudChronoPill.classList.remove('hidden');
+  } else {
+    hudChronoPill.classList.add('hidden');
+  }
+
+  // Top-right icons: Records & Analytics on title; Pause during play
+  recordsBtn.classList.toggle('hidden', snap.phase !== 'title');
   analyticsBtn.classList.toggle('hidden', snap.phase !== 'title');
   pauseBtn.classList.toggle('hidden', snap.phase !== 'playing');
   pauseOverlay.classList.toggle('hidden', !(snap.phase === 'playing' && snap.paused));
@@ -598,7 +861,7 @@ function syncUI(snap: GameSnapshot): void {
   // Green aiming hint pill during first 3 successful jumps
   aimHint.classList.toggle('hidden', !(snap.phase === 'playing' && snap.aimAssistActive && !snap.paused));
 
-  // First-game free recovery indicator
+  // First-game free recovery indicator (Endless only)
   recoveryBadge.classList.toggle(
     'hidden',
     !(snap.phase === 'playing' && snap.freeRecoveryAvailable && !snap.paused)
@@ -633,41 +896,38 @@ function syncUI(snap: GameSnapshot): void {
     hudStreakPill.classList.add('hidden');
   }
 
-  // Title screen
+  // Home screen
   titleOverlay.classList.toggle('hidden', snap.phase !== 'title');
-  modeEndlessBtn.classList.toggle('active', snap.mode === 'endless');
-  modeEndlessBtn.setAttribute('aria-selected', String(snap.mode === 'endless'));
-  modeDailyBtn.classList.toggle('active', snap.mode === 'daily');
-  modeDailyBtn.setAttribute('aria-selected', String(snap.mode === 'daily'));
-
   if (snap.phase === 'title') {
-    renderSkinBar();
+    renderActiveOrbSummary();
   }
 
   if (snap.mode === 'challenge' && snap.challenge) {
     titleChallengeBanner.classList.remove('hidden');
     titleChallengeText.textContent = `⚔️ VS ${snap.challenge.challengerName} • BEAT ${snap.challenge.targetScore}`;
-    titleBestBadge.classList.add('hidden');
-    tapCtaLabel.textContent = 'TAP TO START CHALLENGE';
+    playBtn.textContent = 'START CHALLENGE';
   } else {
     titleChallengeBanner.classList.add('hidden');
-    tapCtaLabel.textContent = 'TAP ANYWHERE TO PLAY';
-    if (activeBest > 0) {
-      titleBestBadge.classList.remove('hidden');
-      titleBestLabel.textContent =
-        snap.mode === 'daily' ? `DAILY BEST (${snap.dailyDate})` : 'BEST SCORE';
-      titleBestValue.textContent = String(activeBest);
-    } else {
-      titleBestBadge.classList.add('hidden');
-    }
+    playBtn.textContent = 'PLAY';
   }
 
   // Game over screen
   gameoverOverlay.classList.toggle('hidden', snap.phase !== 'gameover');
   if (snap.phase === 'gameover') {
     const reason = snap.failReason;
-    failReasonEl.textContent = reason ? FAIL_LABELS[reason] : 'RUN ENDED';
-    const tip = reason ? FAIL_TIPS[reason] : undefined;
+    let headline = reason ? FAIL_LABELS[reason] : 'RUN ENDED';
+    if (snap.wasAlmostMiss && reason === 'too_early') headline = 'ALMOST! TOO EARLY';
+    else if (snap.wasAlmostMiss && reason === 'too_late') headline = 'ALMOST! TOO LATE';
+    else if (snap.wasAlmostMiss && reason === 'missed') headline = 'ALMOST!';
+    failReasonEl.textContent = headline;
+    failReasonEl.classList.toggle('almost', snap.wasAlmostMiss);
+
+    const tip =
+      snap.wasAlmostMiss && reason === 'missed'
+        ? 'Right on the edge of the halo — aim a hair closer to center!'
+        : reason
+          ? FAIL_TIPS[reason]
+          : undefined;
     if (tip) {
       failTipEl.textContent = tip;
       failTipEl.classList.remove('hidden');
@@ -687,7 +947,18 @@ function syncUI(snap: GameSnapshot): void {
       finalRunShardsEl.classList.add('hidden');
     }
 
-    // Challenge outcome banner & buttons
+    // Top 3 Rank badge on Game Over (Endless or Today's Daily)
+    if (snap.mode !== 'challenge' && snap.runRank !== null) {
+      const rankEmoji = snap.runRank === 1 ? '🥇' : snap.runRank === 2 ? '🥈' : '🥉';
+      const scopeLabel = snap.mode === 'daily' ? 'DAILY TOP 3' : 'ENDLESS TOP 3';
+      rankBadge.textContent = `${rankEmoji} #${snap.runRank} ${scopeLabel}`;
+      rankBadge.classList.remove('hidden');
+    } else {
+      rankBadge.classList.add('hidden');
+    }
+
+    // Challenge outcome banner & ghost fairness protection
+    const canShareFairGhost = snap.score > 0 && !snap.runAssisted;
     if (snap.mode === 'challenge' && snap.challenge && snap.challengeOutcome) {
       challengeResultBanner.classList.remove('hidden', 'win', 'tie');
       if (snap.challengeOutcome === 'win') {
@@ -704,15 +975,31 @@ function syncUI(snap: GameSnapshot): void {
       retryBtn.textContent = 'REMATCH RIVAL';
       menuBtn.textContent = 'EXIT CHALLENGE';
       challengeBtn.textContent = '⚔️ SEND COUNTER-CHALLENGE';
+      challengeBtn.disabled = false;
       challengeBtn.classList.toggle('hidden', snap.score <= 0);
+      challengeFairnessNote.classList.add('hidden');
     } else {
       challengeResultBanner.classList.add('hidden');
       newBestTag.textContent = snap.mode === 'daily' ? '★ NEW DAILY BEST ★' : '★ NEW BEST ★';
       newBestTag.classList.toggle('hidden', !snap.isNewBest);
       retryBtn.textContent = 'TAP TO RETRY';
-      menuBtn.textContent = 'SKINS & MODE';
-      challengeBtn.textContent = '⚔️ CHALLENGE FRIEND WITH GHOST';
-      challengeBtn.classList.toggle('hidden', snap.score <= 0);
+      menuBtn.textContent = 'HOME & ORBS';
+
+      if (snap.score > 0 && snap.runAssisted) {
+        challengeBtn.textContent = '⚔️ GHOST CHALLENGE (CLEAN RUNS ONLY)';
+        challengeBtn.disabled = true;
+        challengeBtn.classList.remove('hidden');
+        const reasonLabels = snap.assistReasons.map((r) =>
+          r === 'chrono' ? 'Chrono Crystal' : 'Free Save'
+        );
+        challengeFairnessNote.textContent = `Ghost links disabled for assisted runs (${reasonLabels.join(' + ')}) to keep friend races fair.`;
+        challengeFairnessNote.classList.remove('hidden');
+      } else {
+        challengeBtn.textContent = '⚔️ CHALLENGE FRIEND WITH GHOST';
+        challengeBtn.disabled = false;
+        challengeBtn.classList.toggle('hidden', !canShareFairGhost);
+        challengeFairnessNote.classList.add('hidden');
+      }
     }
 
     retryBtn.disabled = !snap.canRestart;
@@ -745,39 +1032,58 @@ function syncUI(snap: GameSnapshot): void {
   }
 }
 
-/** Handles incoming web query or native deep-link challenge URLs safely */
-function handleIncomingUrl(rawUrl: string): boolean {
-  const token = extractChallengeTokenFromUrl(rawUrl);
-  if (!token) return false;
+/** Handles incoming web query, App Link path, native deep link, or manually pasted challenge URL/token */
+function handleIncomingChallenge(
+  rawInput: string,
+  source: 'url' | 'deep_link' | 'manual'
+): { ok: boolean; message?: string } {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return { ok: false };
+
+  let token = extractChallengeTokenFromUrl(trimmed);
+  if (!token && source === 'manual' && /^[A-Za-z0-9_-]{20,}$/.test(trimmed)) {
+    token = trimmed;
+  }
+  if (!token) return { ok: false, message: 'No valid challenge link or code found.' };
 
   const decoded = decodeChallengeToken(token);
   if (!decoded.ok) {
-    showGlobalToast(`Invalid challenge link: ${decoded.reason}`, true);
-    return false;
+    analytics.trackChallengeOpened({ valid: false, source });
+    const msg = `Invalid challenge link: ${decoded.reason}`;
+    if (source === 'manual') showChallengeModalToast(msg, true);
+    else showGlobalToast(msg, true);
+    return { ok: false, message: msg };
   }
 
-  setShopOpen(false);
-  setAnalyticsOpen(false);
+  analytics.trackChallengeOpened({
+    valid: true,
+    source,
+    challengeId: decoded.data.id,
+    targetScore: decoded.data.targetScore,
+  });
+  setActiveModal('none');
   trackedCurrentRun = false;
   runStartedFromRetry = false;
   engine.startChallenge(decoded.data, 'title');
-  showGlobalToast(`Challenge loaded: Beat ${decoded.data.challengerName}'s ${decoded.data.targetScore}!`);
-  return true;
+  showGlobalToast(
+    `Challenge loaded: Beat ${decoded.data.challengerName}'s ${decoded.data.targetScore}!`
+  );
+  return { ok: true };
 }
 
 engine.onEvent((event) => {
   sound.handleEvent(event);
 
-  // Native/Web Haptics
+  // Native/Web Haptics (respecting PB cues toggle for PB proximity alerts)
   if (event.type === 'launch') haptics.trigger('launch');
   else if (event.type === 'snap') haptics.trigger('snap');
   else if (event.type === 'perfect' || event.type === 'graze') haptics.trigger('perfect');
-  else if (
-    event.type === 'feverStart' ||
-    event.type === 'newBest' ||
-    event.type === 'tierUp' ||
-    event.type === 'warp'
-  ) {
+  else if (event.type === 'chronoCollect') haptics.trigger('chrono');
+  else if (event.type === 'pbClose5' || event.type === 'pbClose1') {
+    if (engine.stats.pbCuesAudioHaptics) haptics.trigger('pbClose');
+  } else if (event.type === 'newBest') {
+    if (engine.stats.pbCuesAudioHaptics) haptics.trigger('milestone');
+  } else if (event.type === 'feverStart' || event.type === 'tierUp' || event.type === 'warp') {
     haptics.trigger('milestone');
   } else if (event.type === 'freeRecovery') {
     haptics.trigger('recovery');
@@ -789,13 +1095,13 @@ engine.onEvent((event) => {
   if (event.type === 'stateChange' && event.snapshot) {
     if (event.snapshot.phase === 'playing' && !trackedCurrentRun) {
       trackedCurrentRun = true;
-      analytics.trackRunStart(event.snapshot.mode, runStartedFromRetry);
+      analytics.trackRunStart(event.snapshot.mode, runStartedFromRetry, event.snapshot.skin);
       runStartedFromRetry = false;
     } else if (event.snapshot.phase === 'title') {
       trackedCurrentRun = false;
     }
   } else if (event.type === 'launch' && event.isFirstJump) {
-    analytics.trackFirstJumpLaunch();
+    analytics.trackFirstJumpLaunch(engine.mode, engine.stats.selectedSkin, event.timing);
   } else if (
     (event.type === 'snap' ||
       event.type === 'perfect' ||
@@ -806,6 +1112,40 @@ engine.onEvent((event) => {
     analytics.trackFirstJumpLanded();
   } else if (event.type === 'freeRecovery' && event.failReason) {
     analytics.trackFreeRecovery(event.failReason);
+  } else if (event.type === 'shard' && event.shardAmount) {
+    analytics.trackShardsEarned(
+      event.shardAmount,
+      event.shardSource ?? 'midflight',
+      engine.mode,
+      engine.stats.shards
+    );
+  } else if (event.type === 'tierUp' && event.shardAmount) {
+    analytics.trackShardsEarned(
+      event.shardAmount,
+      'round_up',
+      engine.mode,
+      engine.stats.shards
+    );
+  } else if (event.type === 'chronoSpawn' && typeof event.ringIndex === 'number') {
+    analytics.trackPowerupSpawned((event.tier ?? engine.tier) + 1, event.ringIndex);
+  } else if (event.type === 'chronoCollect' && typeof event.ringIndex === 'number') {
+    analytics.trackPowerupCollected(
+      (event.tier ?? engine.tier) + 1,
+      event.ringIndex,
+      event.score ?? engine.score
+    );
+  } else if (event.type === 'chronoSurvivedThree') {
+    analytics.trackPowerupSurvivedThree(
+      (event.tier ?? engine.tier) + 1,
+      event.score ?? engine.score
+    );
+  } else if (event.type === 'chronoDeathAfter' && event.failReason) {
+    analytics.trackDeathAfterPowerup({
+      jumpsAfterPickup: event.jumpsAfterPickup ?? 0,
+      reason: event.failReason,
+      round: (event.tier ?? engine.tier) + 1,
+      score: event.score ?? engine.score,
+    });
   } else if (event.type === 'crash' && event.snapshot && event.failReason) {
     trackedCurrentRun = false;
     analytics.trackRunEnd({
@@ -813,6 +1153,11 @@ engine.onEvent((event) => {
       score: event.snapshot.score,
       round: event.snapshot.tier + 1,
       failReason: event.failReason,
+      durationSeconds: event.snapshot.runElapsed,
+      orb: event.snapshot.skin,
+      chronoCollectedCount: event.snapshot.chronoCollectedCount,
+      challengeId: event.snapshot.challenge?.id,
+      challengeTargetScore: event.snapshot.challenge?.targetScore,
       challengeOutcome: event.snapshot.challengeOutcome,
     });
   } else if (event.type === 'pauseChange') {
@@ -836,7 +1181,7 @@ window.addEventListener('touchend', unlockAudio, { passive: true });
 
 // Unified zero-latency tap input
 function onPrimaryAction(fromRetryControl = false): void {
-  if (shopOpen || analyticsOpen) return;
+  if (isAnyModalOpen()) return;
   sound.unlock();
   if (engine.phase === 'gameover') {
     if (!engine.getSnapshot().canRestart) return;
@@ -857,9 +1202,60 @@ canvas.addEventListener('pointerdown', (e) => {
   onPrimaryAction();
 });
 
-// Allow tapping anywhere on the gameover backdrop (outside buttons) to retry instantly
+// Home Dock buttons
+playBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+playBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (isAnyModalOpen()) return;
+  sound.unlock();
+  if (engine.mode === 'challenge' && engine.activeChallenge) {
+    engine.handleTap();
+  } else {
+    engine.startRunInMode('endless');
+  }
+});
+
+homeDailyBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+homeDailyBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (isAnyModalOpen()) return;
+  sound.unlock();
+  engine.startRunInMode('daily');
+});
+
+homeChallengeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+homeChallengeBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  setActiveModal('challenge');
+});
+
+orbPickerBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+orbPickerBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  activeShopTab = 'orbs';
+  setActiveModal('shop');
+});
+
+shopOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+shopOpenBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.unlock();
+  activeShopTab = 'trails';
+  setActiveModal('shop');
+});
+
+titleChallengeExit.addEventListener('pointerdown', (e) => e.stopPropagation());
+titleChallengeExit.addEventListener('click', (e) => {
+  e.stopPropagation();
+  engine.exitChallenge();
+});
+
+// Allow tapping anywhere on the gameover backdrop (outside buttons/card) to retry cleanly
 gameoverOverlay.addEventListener('pointerdown', (e) => {
   if ((e.target as HTMLElement).closest('button')) return;
+  if ((e.target as HTMLElement).closest('.gameover-card')) return;
   e.preventDefault();
   onPrimaryAction(true);
 });
@@ -878,7 +1274,7 @@ retryBtn.addEventListener('click', (e) => {
   }
 });
 
-// Pause / Resume handlers
+// Pause / Resume handlers (resume NEVER launches orb)
 pauseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 pauseBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -886,9 +1282,13 @@ pauseBtn.addEventListener('click', (e) => {
   else engine.pause();
 });
 
-resumeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+resumeBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  e.preventDefault();
+});
 resumeBtn.addEventListener('click', (e) => {
   e.stopPropagation();
+  e.preventDefault();
   sound.unlock();
   engine.resume();
 });
@@ -912,26 +1312,135 @@ pauseMenuBtn.addEventListener('click', (e) => {
 pauseOverlay.addEventListener('pointerdown', (e) => {
   if ((e.target as HTMLElement).closest('button')) return;
   e.stopPropagation();
+  e.preventDefault();
   sound.unlock();
   engine.resume();
+});
+
+// Shop modal handlers
+shopCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+shopCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveModal('none');
+});
+
+shopOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (e.target === shopOverlay) setActiveModal('none');
+});
+
+shopTabOrbs.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setShopTab('orbs');
+});
+shopTabTrails.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setShopTab('trails');
+});
+shopTabMusic.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setShopTab('music');
+});
+
+// Top 3 Records modal handlers
+function openRecordsForCurrentMode(): void {
+  activeRecordsTab = engine.mode === 'daily' ? 'daily' : 'endless';
+  selectedDailyRecordDate = engine.stats.dailyDate;
+  setActiveModal('records');
+}
+
+hudBestPill.addEventListener('pointerdown', (e) => e.stopPropagation());
+hudBestPill.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (engine.phase === 'playing') return;
+  openRecordsForCurrentMode();
+});
+
+recordsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+recordsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openRecordsForCurrentMode();
+});
+
+gameoverTop3Btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+gameoverTop3Btn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openRecordsForCurrentMode();
+});
+
+recordsCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+recordsCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveModal('none');
+});
+
+recordsOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (e.target === recordsOverlay) setActiveModal('none');
+});
+
+recordsTabEndless.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeRecordsTab = 'endless';
+  renderRecordsModal();
+});
+
+recordsTabDaily.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeRecordsTab = 'daily';
+  renderRecordsModal();
+});
+
+recordsDateSelect.addEventListener('change', (e) => {
+  e.stopPropagation();
+  selectedDailyRecordDate = recordsDateSelect.value;
+  renderRecordsModal();
+});
+
+pbCuesToggleBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const next = !engine.stats.pbCuesAudioHaptics;
+  engine.setPbCuesAudioHaptics(next);
+  sound.setPbCuesEnabled(next);
+  renderRecordsModal();
+});
+
+// Challenge modal handlers
+challengeCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+challengeCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveModal('none');
+});
+
+challengeOverlay.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  if (e.target === challengeOverlay) setActiveModal('none');
+});
+
+challengeLoadBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const res = handleIncomingChallenge(challengeLinkInput.value, 'manual');
+  if (!res.ok && res.message) {
+    showChallengeModalToast(res.message, true);
+  }
 });
 
 // Analytics Dashboard handlers
 analyticsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 analyticsBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  setAnalyticsOpen(true);
+  setActiveModal('analytics');
 });
 
 analyticsCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 analyticsCloseBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  setAnalyticsOpen(false);
+  setActiveModal('none');
 });
 
 analyticsOverlay.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
-  if (e.target === analyticsOverlay) setAnalyticsOpen(false);
+  if (e.target === analyticsOverlay) setActiveModal('none');
 });
 
 analyticsOptBtn.addEventListener('click', (e) => {
@@ -944,23 +1453,31 @@ analyticsOptBtn.addEventListener('click', (e) => {
 analyticsExportJsonBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const payload = analytics.exportJson();
-  try {
-    await navigator.clipboard.writeText(payload);
-    showAnalyticsToast('Analytics JSON copied!');
-  } catch {
-    showAnalyticsToast('Export ready in console');
-  }
+  const res = await deliverShareOrCopy(
+    {
+      title: 'Orbit Snap Analytics JSON',
+      text: payload,
+      clipboardText: payload,
+      copiedMessage: 'Analytics JSON copied!',
+    },
+    { share: undefined }
+  );
+  showAnalyticsToast(res.status === 'copied' ? res.message : 'Copy unavailable on this browser');
 });
 
 analyticsExportCsvBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const payload = analytics.exportCsv();
-  try {
-    await navigator.clipboard.writeText(payload);
-    showAnalyticsToast('Analytics CSV copied!');
-  } catch {
-    showAnalyticsToast('Export ready in console');
-  }
+  const res = await deliverShareOrCopy(
+    {
+      title: 'Orbit Snap Analytics CSV',
+      text: payload,
+      clipboardText: payload,
+      copiedMessage: 'Analytics CSV copied!',
+    },
+    { share: undefined }
+  );
+  showAnalyticsToast(res.status === 'copied' ? res.message : 'Copy unavailable on this browser');
 });
 
 analyticsResetBtn.addEventListener('click', (e) => {
@@ -991,45 +1508,6 @@ muteBtn.addEventListener('click', (e) => {
   syncAudioIcons();
 });
 
-// Mode & Shop controls
-modeEndlessBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-modeEndlessBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  sound.unlock();
-  engine.setMode('endless');
-});
-
-modeDailyBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-modeDailyBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  sound.unlock();
-  engine.setMode('daily');
-});
-
-titleChallengeExit.addEventListener('pointerdown', (e) => e.stopPropagation());
-titleChallengeExit.addEventListener('click', (e) => {
-  e.stopPropagation();
-  engine.exitChallenge();
-});
-
-shopOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-shopOpenBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  sound.unlock();
-  setShopOpen(true);
-});
-
-shopCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-shopCloseBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  setShopOpen(false);
-});
-
-shopOverlay.addEventListener('pointerdown', (e) => {
-  e.stopPropagation();
-  if (e.target === shopOverlay) setShopOpen(false);
-});
-
 menuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 menuBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -1041,11 +1519,15 @@ menuBtn.addEventListener('click', (e) => {
   }
 });
 
-// Challenge a Friend with Ghost button
+// Challenge a Friend with Ghost button (honest share/copy/cancel/error feedback + assisted-run protection)
 challengeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 challengeBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const snap = engine.getSnapshot();
+  if (snap.runAssisted) {
+    showShareFeedback('Ghost links require an unassisted run.', 'warn');
+    return;
+  }
   const token = encodeChallengeToken({
     seed: snap.runSeed,
     challengerName: 'FRIEND',
@@ -1059,28 +1541,23 @@ challengeBtn.addEventListener('click', async (e) => {
   const { webUrl } = buildChallengeUrls(token, origin);
   const message = `⚔️ Beat my Orbit Snap ghost!\nScore: ${snap.score} (Round ${snap.tier + 1})\nSame orbits, live ghost race:\n${webUrl}`;
 
-  analytics.trackShare('challenge_link', snap.mode);
-  try {
-    if (navigator.share) {
-      await navigator.share({
-        title: `Orbit Snap Ghost Challenge (${snap.score} pts)`,
-        text: `Beat my Orbit Snap score of ${snap.score} on the exact same course!`,
-        url: webUrl,
-      });
-      return;
-    }
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(message);
-      shareToast.textContent = 'Ghost challenge link copied!';
-      shareToast.classList.remove('hidden');
-      window.setTimeout(() => shareToast.classList.add('hidden'), 2400);
-    }
-  } catch {
-    // Ignore user-cancelled share dialog
-  }
+  const result = await deliverShareOrCopy({
+    title: `Orbit Snap Ghost Challenge (${snap.score} pts)`,
+    text: `Beat my Orbit Snap score of ${snap.score} on the exact same course!`,
+    url: webUrl,
+    clipboardText: message,
+    copiedMessage: 'Ghost challenge link copied!',
+    sharedMessage: 'Ghost challenge shared!',
+  });
+
+  analytics.trackShare('challenge_link', snap.mode, result.status);
+  showShareFeedback(
+    result.message,
+    result.status === 'error' ? 'warn' : result.status === 'cancelled' ? 'muted' : 'ok'
+  );
 });
 
-// Share Score Wordle card button
+// Share Score Wordle card button (honest share/copy/cancel/error feedback)
 shareBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 shareBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
@@ -1089,34 +1566,41 @@ shareBtn.addEventListener('click', async (e) => {
   const title =
     snap.mode === 'daily' ? `Orbit Snap Daily ${snap.dailyDate}` : 'Orbit Snap';
 
-  analytics.trackShare('score_card', snap.mode);
-  try {
-    if (navigator.share) {
-      await navigator.share({ title, text, url: window.location.href });
-      return;
-    }
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      shareToast.textContent = 'Share card copied!';
-      shareToast.classList.remove('hidden');
-      window.setTimeout(() => shareToast.classList.add('hidden'), 2000);
-    }
-  } catch {
-    // Ignore user-cancelled share dialog
-  }
+  const result = await deliverShareOrCopy({
+    title,
+    text,
+    url: window.location.href,
+    clipboardText: text,
+    copiedMessage: 'Share card copied!',
+    sharedMessage: 'Score shared!',
+  });
+
+  analytics.trackShare('score_card', snap.mode, result.status);
+  showShareFeedback(
+    result.message,
+    result.status === 'error' ? 'warn' : result.status === 'cancelled' ? 'muted' : 'ok'
+  );
 });
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.code === 'Escape') {
-    if (shopOpen) {
+  // Don't hijack typing inside the Challenge link input box
+  const activeEl = document.activeElement;
+  if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+    if (e.code === 'Escape') {
       e.preventDefault();
-      setShopOpen(false);
-      return;
+      setActiveModal('none');
+    } else if (e.code === 'Enter' && activeEl === challengeLinkInput) {
+      e.preventDefault();
+      challengeLoadBtn.click();
     }
-    if (analyticsOpen) {
+    return;
+  }
+
+  if (e.code === 'Escape') {
+    if (isAnyModalOpen()) {
       e.preventDefault();
-      setAnalyticsOpen(false);
+      setActiveModal('none');
       return;
     }
     if (engine.phase === 'playing') {
@@ -1126,7 +1610,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
   }
-  if (shopOpen || analyticsOpen) return;
+  if (isAnyModalOpen()) return;
   if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
     e.preventDefault();
     onPrimaryAction();
@@ -1191,15 +1675,11 @@ initNativeBridge({
   onBackground: handleAppBackground,
   onForeground: handleAppForeground,
   onDeepLink: (url) => {
-    handleIncomingUrl(url);
+    handleIncomingChallenge(url, 'deep_link');
   },
   onBackButton: () => {
-    if (shopOpen) {
-      setShopOpen(false);
-      return true;
-    }
-    if (analyticsOpen) {
-      setAnalyticsOpen(false);
+    if (isAnyModalOpen()) {
+      setActiveModal('none');
       return true;
     }
     if (engine.phase === 'playing') {
@@ -1215,10 +1695,10 @@ initNativeBridge({
   },
 });
 
-// Check URL query params on startup (?challenge=... or ?analytics=1)
-handleIncomingUrl(window.location.href);
+// Check URL query/path params on startup (?challenge=..., /challenge/..., or ?analytics=1)
+handleIncomingChallenge(window.location.href, 'url');
 if (new URLSearchParams(window.location.search).get('analytics') === '1') {
-  setAnalyticsOpen(true);
+  setActiveModal('analytics');
 }
 
 // Initial UI sync
@@ -1234,7 +1714,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && window.location.prot
 
 // Main adaptive 60fps+ requestAnimationFrame loop
 let lastFrameTime = performance.now();
-let lastAimHintGreen: boolean | null = null;
+let lastAimHintKey = '';
 
 function frame(now: number): void {
   const dtMs = now - lastFrameTime;
@@ -1252,15 +1732,17 @@ function frame(now: number): void {
   renderer.render(engine);
 
   // Sync live green aim pill text with orb alignment during first 3 jumps (zero unnecessary DOM writes)
-  if (engine.phase === 'playing' && !engine.paused && engine.successfulJumps < 3) {
+  if (engine.phase === 'playing' && !engine.paused && engine.successfulJumps < AIM_ASSIST_JUMP_COUNT) {
     const aligned = engine.getAimAssistInfo().aligned;
-    if (aligned !== lastAimHintGreen) {
-      lastAimHintGreen = aligned;
-      aimHint.textContent = aligned ? 'TAP NOW! ⚡' : 'WAIT FOR GREEN...';
+    const stepLabel = `${engine.successfulJumps + 1}/${AIM_ASSIST_JUMP_COUNT}`;
+    const key = `${aligned ? '1' : '0'}-${stepLabel}`;
+    if (key !== lastAimHintKey) {
+      lastAimHintKey = key;
+      aimHint.textContent = aligned ? `TAP NOW! ⚡ (${stepLabel})` : `WAIT FOR GREEN (${stepLabel})`;
       aimHint.classList.toggle('green', aligned);
     }
-  } else if (lastAimHintGreen !== null) {
-    lastAimHintGreen = null;
+  } else if (lastAimHintKey !== '') {
+    lastAimHintKey = '';
     aimHint.classList.remove('green');
   }
 

@@ -5,6 +5,7 @@ import {
   getTierForScore,
 } from './constants';
 import type {
+  ChronoCrystal,
   EnergyShard,
   GravityWell,
   LaserGate,
@@ -54,6 +55,7 @@ export function evaluateLaunchTiming(
   perfectAngle: number | null;
   windowHalfAngle: number;
   signedErrorRad: number | null;
+  almostMiss: boolean;
 } {
   const perfectAngle = computePerfectLaunchAngle(fromX, fromY, fromRadius, direction, toX, toY);
   const centerDist = Math.hypot(toX - fromX, toY - fromY);
@@ -63,7 +65,13 @@ export function evaluateLaunchTiming(
       : 0.28;
 
   if (perfectAngle === null) {
-    return { timing: 'off_axis', perfectAngle: null, windowHalfAngle, signedErrorRad: null };
+    return {
+      timing: 'off_axis',
+      perfectAngle: null,
+      windowHalfAngle,
+      signedErrorRad: null,
+      almostMiss: false,
+    };
   }
 
   const origin = getOrbitPosition(fromX, fromY, fromRadius, orbAngle);
@@ -73,8 +81,10 @@ export function evaluateLaunchTiming(
   const signedErrorRad = normalizeAngle(orbAngle - perfectAngle) * direction;
 
   if (ray.forwardDist > 0 && ray.dist <= effectiveCaptureRadius) {
-    return { timing: 'on_target', perfectAngle, windowHalfAngle, signedErrorRad };
+    return { timing: 'on_target', perfectAngle, windowHalfAngle, signedErrorRad, almostMiss: false };
   }
+
+  const almostMiss = ray.forwardDist > 0 && ray.dist <= effectiveCaptureRadius * 1.28;
 
   // Within ±112° of the optimal launch angle, classify clearly as TOO EARLY or TOO LATE
   if (Math.abs(signedErrorRad) <= Math.PI * 0.62) {
@@ -83,10 +93,11 @@ export function evaluateLaunchTiming(
       perfectAngle,
       windowHalfAngle,
       signedErrorRad,
+      almostMiss,
     };
   }
 
-  return { timing: 'off_axis', perfectAngle, windowHalfAngle, signedErrorRad };
+  return { timing: 'off_axis', perfectAngle, windowHalfAngle, signedErrorRad, almostMiss: false };
 }
 
 /**
@@ -679,4 +690,41 @@ export function generateNextRing(
   }
 
   return { ring, shard, laserGate, gravityWell };
+}
+
+/**
+ * Places an ice-blue Chrono Crystal mid-flight along the optimal tangent flight line
+ * between `prevRing` and `nextRing` (Endless Round 2+ only; uses separate pickup RNG).
+ */
+export function createChronoCrystalBetween(
+  prevRing: Ring,
+  nextRing: Ring,
+  id: number,
+  rng: () => number = Math.random
+): ChronoCrystal | null {
+  const perfectAngle = computePerfectLaunchAngle(
+    prevRing.baseX,
+    prevRing.baseY,
+    prevRing.baseRadius,
+    prevRing.direction,
+    nextRing.baseX,
+    nextRing.baseY
+  );
+  if (perfectAngle === null) return null;
+  const start = getOrbitPosition(
+    prevRing.baseX,
+    prevRing.baseY,
+    prevRing.baseRadius,
+    perfectAngle
+  );
+  const frac = 0.44 + rng() * 0.16;
+  return {
+    id,
+    x: lerp(start.x, nextRing.baseX, frac),
+    y: lerp(start.y, nextRing.baseY, frac),
+    radius: 11,
+    collected: false,
+    pulsePhase: rng() * Math.PI * 2,
+    ringIndex: nextRing.index,
+  };
 }
