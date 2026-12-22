@@ -17,6 +17,7 @@ export type AnalyticsEventName =
   | 'share_clicked'
   | 'challenge_created'
   | 'challenge_opened'
+  | 'challenge_started'
   | 'challenge_beaten'
   | 'challenge_completed'
   | 'shards_earned'
@@ -70,6 +71,14 @@ export interface CohortComparisonBucket {
   totalRound: number;
 }
 
+export interface ShareOutcomeCounts {
+  shared: number;
+  copied: number;
+  cancelled: number;
+  downloaded: number;
+  error: number;
+}
+
 export interface AnalyticsStore {
   version: 2;
   enabled: boolean;
@@ -87,7 +96,17 @@ export interface AnalyticsStore {
   challengeRuns: number;
   challengesCreated: number;
   challengesOpened: number;
+  challengesOpenedInvalid: number;
+  challengesStarted: number;
+  challengesFinished: number;
   challengeWins: number;
+  challengeTies: number;
+  challengeLosses: number;
+  firstRunDate: string | null;
+  secondRunDate: string | null;
+  shareOutcomes: ShareOutcomeCounts;
+  highlightCardsShared: number;
+  highlightCardsDownloaded: number;
   firstJumpAttempts: number;
   firstJumpSuccesses: number;
   freeRecoveriesTriggered: number;
@@ -161,7 +180,20 @@ export interface AnalyticsSummary {
   challengeRuns: number;
   challengesCreated: number;
   challengesOpened: number;
+  challengesOpenedInvalid: number;
+  challengesStarted: number;
+  challengesFinished: number;
   challengeWins: number;
+  challengeTies: number;
+  challengeLosses: number;
+  firstRunCompleted: boolean;
+  firstRunDate: string | null;
+  secondRunCompleted: boolean;
+  secondRunDate: string | null;
+  secondRunSameDay: boolean;
+  shareOutcomes: ShareOutcomeCounts;
+  highlightCardsShared: number;
+  highlightCardsDownloaded: number;
   sharesCount: number;
   shareRate: number;
   shardsEarnedTotal: number;
@@ -204,6 +236,10 @@ function emptyCohort(): CohortComparisonBucket {
   return { runs: 0, totalScore: 0, totalDurationSec: 0, totalRound: 0 };
 }
 
+function emptyShareOutcomes(): ShareOutcomeCounts {
+  return { shared: 0, copied: 0, cancelled: 0, downloaded: 0, error: 0 };
+}
+
 function summarizeCohort(b: CohortComparisonBucket): CohortSummary {
   if (b.runs <= 0) {
     return { runs: 0, avgScore: 0, avgDurationSeconds: 0, avgRound: 0 };
@@ -234,7 +270,17 @@ function makeDefaultStore(today = getTodayDateString()): AnalyticsStore {
     challengeRuns: 0,
     challengesCreated: 0,
     challengesOpened: 0,
+    challengesOpenedInvalid: 0,
+    challengesStarted: 0,
+    challengesFinished: 0,
     challengeWins: 0,
+    challengeTies: 0,
+    challengeLosses: 0,
+    firstRunDate: null,
+    secondRunDate: null,
+    shareOutcomes: emptyShareOutcomes(),
+    highlightCardsShared: 0,
+    highlightCardsDownloaded: 0,
     firstJumpAttempts: 0,
     firstJumpSuccesses: 0,
     freeRecoveriesTriggered: 0,
@@ -331,6 +377,17 @@ function sanitizeStore(
       ? raw.firstPurchaseActiveSeconds
       : null;
 
+  const rawShareOutcomes = (raw.shareOutcomes ?? {}) as Partial<ShareOutcomeCounts>;
+  const shareOutcomes: ShareOutcomeCounts = {
+    shared: Math.floor(num(rawShareOutcomes.shared)),
+    copied: Math.floor(num(rawShareOutcomes.copied)),
+    cancelled: Math.floor(num(rawShareOutcomes.cancelled)),
+    downloaded: Math.floor(num(rawShareOutcomes.downloaded)),
+    error: Math.floor(num(rawShareOutcomes.error)),
+  };
+  const optDate = (v: unknown): string | null =>
+    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+
   return {
     version: 2,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
@@ -348,7 +405,17 @@ function sanitizeStore(
     challengeRuns: Math.floor(num(raw.challengeRuns)),
     challengesCreated: Math.floor(num(raw.challengesCreated)),
     challengesOpened: Math.floor(num(raw.challengesOpened)),
+    challengesOpenedInvalid: Math.floor(num(raw.challengesOpenedInvalid)),
+    challengesStarted: Math.floor(num(raw.challengesStarted)),
+    challengesFinished: Math.floor(num(raw.challengesFinished)),
     challengeWins: Math.floor(num(raw.challengeWins)),
+    challengeTies: Math.floor(num(raw.challengeTies)),
+    challengeLosses: Math.floor(num(raw.challengeLosses)),
+    firstRunDate: optDate(raw.firstRunDate),
+    secondRunDate: optDate(raw.secondRunDate),
+    shareOutcomes,
+    highlightCardsShared: Math.floor(num(raw.highlightCardsShared)),
+    highlightCardsDownloaded: Math.floor(num(raw.highlightCardsDownloaded)),
     firstJumpAttempts: Math.floor(num(raw.firstJumpAttempts)),
     firstJumpSuccesses: Math.floor(num(raw.firstJumpSuccesses)),
     freeRecoveriesTriggered: Math.floor(num(raw.freeRecoveriesTriggered)),
@@ -500,6 +567,11 @@ export class GameplayAnalytics {
     this.touchActiveDate(today);
     this.store.totalRuns += 1;
     this.runsInCurrentSession += 1;
+    if (this.store.firstRunDate === null) {
+      this.store.firstRunDate = today;
+    } else if (this.store.secondRunDate === null && this.store.totalRuns >= 2) {
+      this.store.secondRunDate = today;
+    }
     if (isRetry) this.store.retryRuns += 1;
     if (mode === 'daily') {
       this.store.dailyRuns += 1;
@@ -618,10 +690,10 @@ export class GameplayAnalytics {
     }
 
     if (params.mode === 'challenge' && params.challengeOutcome) {
+      this.store.challengesFinished += 1;
       if (params.challengeOutcome === 'win') {
         this.store.challengeWins += 1;
         this.recordEvent('challenge_beaten', {
-          ...(params.challengeId ? { challengeId: params.challengeId } : {}),
           score: params.score,
           ...(typeof params.challengeTargetScore === 'number'
             ? {
@@ -630,6 +702,10 @@ export class GameplayAnalytics {
               }
             : {}),
         });
+      } else if (params.challengeOutcome === 'tie') {
+        this.store.challengeTies += 1;
+      } else {
+        this.store.challengeLosses += 1;
       }
       this.recordEvent('challenge_completed', {
         outcome: params.challengeOutcome,
@@ -651,16 +727,22 @@ export class GameplayAnalytics {
   }
 
   public trackShare(
-    kind: 'score_card' | 'challenge_link',
+    kind: 'score_card' | 'challenge_link' | 'highlight_card',
     mode: GameMode,
     outcome: ShareOutcomeStatus = 'copied'
   ): void {
     if (!this.store.enabled) return;
-    if (outcome === 'shared' || outcome === 'copied') {
+    if (outcome in this.store.shareOutcomes) {
+      this.store.shareOutcomes[outcome] += 1;
+    }
+    if (outcome === 'shared' || outcome === 'copied' || outcome === 'downloaded') {
       this.store.sharesCount += 1;
       if (kind === 'challenge_link') {
         this.store.challengesCreated += 1;
         this.recordEvent('challenge_created', { mode, outcome });
+      } else if (kind === 'highlight_card') {
+        if (outcome === 'downloaded') this.store.highlightCardsDownloaded += 1;
+        else this.store.highlightCardsShared += 1;
       }
     }
     this.recordEvent('share_clicked', { kind, mode, outcome });
@@ -676,13 +758,22 @@ export class GameplayAnalytics {
     if (!this.store.enabled) return;
     if (params.valid) {
       this.store.challengesOpened += 1;
+    } else {
+      this.store.challengesOpenedInvalid += 1;
     }
+    // Strictly zero identifiers recorded in local retention events
     this.recordEvent('challenge_opened', {
       valid: params.valid,
       source: params.source,
-      ...(params.challengeId ? { challengeId: params.challengeId } : {}),
       ...(typeof params.targetScore === 'number' ? { targetScore: params.targetScore } : {}),
     });
+    this.save();
+  }
+
+  public trackChallengeStarted(source: 'invite' | 'rematch' | 'play'): void {
+    if (!this.store.enabled) return;
+    this.store.challengesStarted += 1;
+    this.recordEvent('challenge_started', { source });
     this.save();
   }
 
@@ -922,7 +1013,23 @@ export class GameplayAnalytics {
       challengeRuns: this.store.challengeRuns,
       challengesCreated: this.store.challengesCreated,
       challengesOpened: this.store.challengesOpened,
+      challengesOpenedInvalid: this.store.challengesOpenedInvalid,
+      challengesStarted: this.store.challengesStarted,
+      challengesFinished: this.store.challengesFinished,
       challengeWins: this.store.challengeWins,
+      challengeTies: this.store.challengeTies,
+      challengeLosses: this.store.challengeLosses,
+      firstRunCompleted: this.store.firstRunDate !== null || this.store.totalRuns >= 1,
+      firstRunDate: this.store.firstRunDate,
+      secondRunCompleted: this.store.secondRunDate !== null || this.store.totalRuns >= 2,
+      secondRunDate: this.store.secondRunDate,
+      secondRunSameDay:
+        this.store.firstRunDate !== null &&
+        this.store.secondRunDate !== null &&
+        this.store.firstRunDate === this.store.secondRunDate,
+      shareOutcomes: { ...this.store.shareOutcomes },
+      highlightCardsShared: this.store.highlightCardsShared,
+      highlightCardsDownloaded: this.store.highlightCardsDownloaded,
       sharesCount: this.store.sharesCount,
       shareRate: totalRuns > 0 ? this.store.sharesCount / totalRuns : 0,
       shardsEarnedTotal: this.store.shardsEarnedTotal,
@@ -999,7 +1106,22 @@ export class GameplayAnalytics {
       ['challenge_runs', s.challengeRuns],
       ['challenges_created', s.challengesCreated],
       ['challenges_opened', s.challengesOpened],
+      ['challenges_opened_invalid', s.challengesOpenedInvalid],
+      ['challenges_started', s.challengesStarted],
+      ['challenges_finished', s.challengesFinished],
       ['challenge_wins', s.challengeWins],
+      ['challenge_ties', s.challengeTies],
+      ['challenge_losses', s.challengeLosses],
+      ['first_run_completed', s.firstRunCompleted],
+      ['second_run_completed', s.secondRunCompleted],
+      ['second_run_same_day', s.secondRunSameDay],
+      ['share_outcome_shared', s.shareOutcomes.shared],
+      ['share_outcome_copied', s.shareOutcomes.copied],
+      ['share_outcome_cancelled', s.shareOutcomes.cancelled],
+      ['share_outcome_downloaded', s.shareOutcomes.downloaded],
+      ['share_outcome_error', s.shareOutcomes.error],
+      ['highlight_cards_shared', s.highlightCardsShared],
+      ['highlight_cards_downloaded', s.highlightCardsDownloaded],
       ['shares_count', s.sharesCount],
       ['shards_earned_total', s.shardsEarnedTotal],
       ['shards_spent_total', s.shardsSpentTotal],

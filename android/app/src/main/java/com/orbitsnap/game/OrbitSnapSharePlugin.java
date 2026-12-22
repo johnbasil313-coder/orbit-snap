@@ -3,30 +3,36 @@ package com.orbitsnap.game;
 import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Orbit Snap Native Android Share Sheet Plugin.
  *
- * Launches Android's native ACTION_SEND chooser with full intact text (no trimming of long
- * ghost challenge URLs) and tracks actual target selection via Intent.createChooser's
- * IntentSender callback so cancelling the share sheet reports status="cancelled" honestly
- * instead of pretending the share succeeded.
+ * Supports both text/link sharing (`share`) and PNG highlight card image+link sharing (`shareImage`)
+ * via Android's native ACTION_SEND chooser + FileProvider, preserving full intact challenge URLs
+ * and tracking actual target selection via Intent.createChooser's IntentSender callback so
+ * cancelling the share sheet reports status="cancelled" honestly.
  */
 @CapacitorPlugin(name = "OrbitSnapShare")
 public class OrbitSnapSharePlugin extends Plugin {
@@ -45,13 +51,6 @@ public class OrbitSnapSharePlugin extends Plugin {
             return;
         }
 
-        Activity activity = getActivity();
-        Context context = getContext();
-        if (activity == null || context == null) {
-            call.reject("Android activity unavailable", "NO_ACTIVITY");
-            return;
-        }
-
         String title = call.getString("title", "Orbit Snap");
         String dialogTitle = call.getString("dialogTitle", title);
 
@@ -60,6 +59,90 @@ public class OrbitSnapSharePlugin extends Plugin {
         sendIntent.putExtra(Intent.EXTRA_TEXT, text);
         if (title != null && !title.trim().isEmpty()) {
             sendIntent.putExtra(Intent.EXTRA_SUBJECT, title.trim());
+        }
+
+        launchTrackedChooser(call, sendIntent, dialogTitle);
+    }
+
+    @PluginMethod
+    public void shareImage(PluginCall call) {
+        String rawBase64 = call.getString("base64Png");
+        if (rawBase64 == null || rawBase64.trim().isEmpty()) {
+            call.reject("Missing PNG image data", "MISSING_IMAGE");
+            return;
+        }
+
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Android context unavailable", "NO_CONTEXT");
+            return;
+        }
+
+        String cleanBase64 = rawBase64.trim();
+        int commaIdx = cleanBase64.indexOf(',');
+        if (commaIdx >= 0) {
+            cleanBase64 = cleanBase64.substring(commaIdx + 1);
+        }
+
+        byte[] pngBytes;
+        try {
+            pngBytes = Base64.decode(cleanBase64, Base64.DEFAULT);
+        } catch (IllegalArgumentException err) {
+            call.reject("Invalid base64 PNG data", "INVALID_IMAGE", err);
+            return;
+        }
+
+        if (pngBytes == null || pngBytes.length < 64) {
+            call.reject("Decoded PNG image is empty", "EMPTY_IMAGE");
+            return;
+        }
+
+        File outFile = new File(context.getCacheDir(), "orbit-snap-highlight.png");
+        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            fos.write(pngBytes);
+            fos.flush();
+        } catch (Exception err) {
+            call.reject("Could not cache highlight PNG", "CACHE_WRITE_FAILED", err);
+            return;
+        }
+
+        Uri contentUri;
+        try {
+            contentUri = FileProvider.getUriForFile(
+                    context,
+                    context.getPackageName() + ".fileprovider",
+                    outFile
+            );
+        } catch (Exception err) {
+            call.reject("Could not expose highlight PNG URI", "FILEPROVIDER_FAILED", err);
+            return;
+        }
+
+        String title = call.getString("title", "Orbit Snap Highlight");
+        String dialogTitle = call.getString("dialogTitle", title);
+        String text = call.getString("text");
+
+        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+        sendIntent.setType("image/png");
+        sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+        if (text != null && !text.isEmpty()) {
+            sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+        }
+        if (title != null && !title.trim().isEmpty()) {
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title.trim());
+        }
+        sendIntent.setClipData(ClipData.newRawUri("Orbit Snap Highlight", contentUri));
+        sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        launchTrackedChooser(call, sendIntent, dialogTitle);
+    }
+
+    private void launchTrackedChooser(PluginCall call, Intent sendIntent, String dialogTitle) {
+        Activity activity = getActivity();
+        Context context = getContext();
+        if (activity == null || context == null) {
+            call.reject("Android activity unavailable", "NO_ACTIVITY");
+            return;
         }
 
         unregisterActiveReceiver();
@@ -105,6 +188,10 @@ public class OrbitSnapSharePlugin extends Plugin {
             unregisterActiveReceiver();
             trackingChooserCallback = false;
             chooser = Intent.createChooser(sendIntent, dialogTitle);
+        }
+
+        if ((sendIntent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         }
 
         try {

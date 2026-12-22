@@ -346,12 +346,15 @@
               TAP TO RETRY
             </button>
             <button id="challenge-btn" class="challenge-cta-btn hidden" type="button">
-              ⚔️ CHALLENGE FRIEND WITH GHOST
+              ⚔️ CHALLENGE FRIEND — RACE MY GHOST
             </button>
             <p id="challenge-fairness-note" class="fairness-note hidden"></p>
-            <div class="secondary-row">
+            <div class="secondary-row secondary-row-3">
+              <button id="highlight-card-btn" class="secondary-btn highlight-btn" type="button">
+                🖼 CARD
+              </button>
               <button id="share-btn" class="secondary-btn" type="button">
-                SHARE SCORE
+                SHARE
               </button>
               <button id="gameover-top3-btn" class="secondary-btn" type="button">
                 TOP 3
@@ -680,6 +683,53 @@
             <button id="challenge-invite-dismiss-btn" class="secondary-btn invite-dismiss-btn" type="button">
               NOT NOW
             </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Shareable PNG Highlight Card Preview Modal (User-initiated share/download/copy; canonical links only) -->
+      <section
+        id="highlight-card-overlay"
+        class="overlay highlight-card-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Shareable Highlight Card"
+      >
+        <div class="highlight-card-modal">
+          <div class="invite-header-row">
+            <span class="invite-eyebrow">HIGHLIGHT CARD</span>
+            <button
+              id="highlight-close-btn"
+              class="icon-btn shop-close-btn"
+              type="button"
+              aria-label="Close highlight card"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="highlight-preview-frame">
+            <img
+              id="highlight-card-img"
+              class="highlight-card-img"
+              alt="Orbit Snap run highlight card preview"
+            />
+          </div>
+
+          <p id="highlight-toast" class="shop-toast hidden" role="status"></p>
+
+          <div class="highlight-actions">
+            <button id="highlight-share-btn" class="primary-btn invite-race-btn" type="button">
+              SHARE IMAGE + LINK
+            </button>
+            <div class="secondary-row">
+              <button id="highlight-download-btn" class="secondary-btn" type="button">
+                SAVE PNG
+              </button>
+              <button id="highlight-copy-btn" class="secondary-btn" type="button">
+                COPY LINK
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -1053,7 +1103,7 @@
             </div>
           </div>
 
-          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.3</p>
+          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.4</p>
         </div>
       </section>
 

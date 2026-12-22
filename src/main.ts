@@ -41,6 +41,13 @@ import {
 import { OrbitSnapEngine } from './game/engine';
 import { HapticsManager } from './game/haptics';
 import {
+  buildHighlightCardData,
+  deliverHighlightCardShare,
+  renderHighlightCardPng,
+  triggerPngDownload,
+  type HighlightCardData,
+} from './game/highlightCard';
+import {
   FirestoreGlobalLeaderboardProvider,
   type GlobalLeaderboardResult,
 } from './game/leaderboardFoundation';
@@ -323,6 +330,14 @@ const challengeInviteRings = mustGet<HTMLElement>('challenge-invite-rings');
 const challengeInviteActiveNote = mustGet<HTMLParagraphElement>('challenge-invite-active-note');
 const challengeInviteRaceBtn = mustGet<HTMLButtonElement>('challenge-invite-race-btn');
 const challengeInviteDismissBtn = mustGet<HTMLButtonElement>('challenge-invite-dismiss-btn');
+const highlightCardBtn = mustGet<HTMLButtonElement>('highlight-card-btn');
+const highlightCardOverlay = mustGet<HTMLElement>('highlight-card-overlay');
+const highlightCloseBtn = mustGet<HTMLButtonElement>('highlight-close-btn');
+const highlightCardImg = mustGet<HTMLImageElement>('highlight-card-img');
+const highlightShareBtn = mustGet<HTMLButtonElement>('highlight-share-btn');
+const highlightDownloadBtn = mustGet<HTMLButtonElement>('highlight-download-btn');
+const highlightCopyBtn = mustGet<HTMLButtonElement>('highlight-copy-btn');
+const highlightToast = mustGet<HTMLParagraphElement>('highlight-toast');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
 const gameoverTop3Btn = mustGet<HTMLButtonElement>('gameover-top3-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
@@ -475,6 +490,10 @@ let challengeInviteOpen = false;
 let activeInviteChallenge: ChallengeData | null = null;
 let pendingChallengeInvite: ChallengeData | null = null;
 let challengeInvitePausedActiveRun = false;
+let highlightCardOpen = false;
+let activeHighlightPayload: { dataUrl: string; card: HighlightCardData; mode: GameSnapshot['mode'] } | null =
+  null;
+let highlightToastTimeout: number | null = null;
 
 function isAnyModalOpen(): boolean {
   return (
@@ -482,7 +501,8 @@ function isAnyModalOpen(): boolean {
     simAdOpen ||
     syncConflictOpen ||
     welcomeOpen ||
-    challengeInviteOpen
+    challengeInviteOpen ||
+    highlightCardOpen
   );
 }
 
@@ -577,6 +597,52 @@ function dismissChallengeInvite(): void {
   if (engine.phase === 'title') {
     armTitlePlayGuard(320);
   }
+}
+
+function showHighlightToast(message: string, isWarn = false): void {
+  highlightToast.textContent = message;
+  highlightToast.classList.toggle('warn', isWarn);
+  highlightToast.classList.remove('hidden');
+  if (highlightToastTimeout !== null) window.clearTimeout(highlightToastTimeout);
+  highlightToastTimeout = window.setTimeout(() => highlightToast.classList.add('hidden'), 2600);
+}
+
+function closeHighlightCardModal(): void {
+  highlightCardOpen = false;
+  activeHighlightPayload = null;
+  highlightCardOverlay.classList.add('hidden');
+  highlightToast.classList.add('hidden');
+}
+
+function openHighlightCardModal(): void {
+  const snap = engine.getSnapshot();
+  const canAttachChallenge =
+    snap.score > 0 && !snap.runAssisted && snap.revivesUsed === 0;
+  const safeName = sanitizeChallengerName(engine.stats.guestNickname);
+  const token = canAttachChallenge
+    ? encodeChallengeToken({
+        seed: snap.runSeed,
+        challengerName: safeName,
+        score: snap.score,
+        timeline: engine.runGhostTimeline,
+      })
+    : null;
+  const card = buildHighlightCardData({
+    snap,
+    rawNickname: engine.stats.guestNickname,
+    challengeToken: token,
+  });
+  const dataUrl = renderHighlightCardPng(card);
+  if (!dataUrl) {
+    showShareFeedback('Could not generate highlight card on this device.', 'warn');
+    return;
+  }
+  activeHighlightPayload = { dataUrl, card, mode: snap.mode };
+  highlightCardImg.src = dataUrl;
+  highlightToast.classList.add('hidden');
+  highlightCopyBtn.textContent = card.hasChallengeLink ? 'COPY LINK' : 'COPY TEXT';
+  highlightCardOpen = true;
+  highlightCardOverlay.classList.remove('hidden');
 }
 
 function setWelcomeVisible(show: boolean): void {
@@ -2197,13 +2263,15 @@ function renderAnalyticsDashboard(): void {
     analyticsFailBars.appendChild(row);
   }
 
-  // Retention & runtime performance metadata (strictly zero PII)
+  // Retention, Challenge Funnel & runtime performance metadata (strictly local-only, zero PII/IDs)
   const metas: [string, string][] = [
     ['Install Day', s.firstSeenDate],
+    ['1st / 2nd Run', `${s.firstRunCompleted ? 'YES' : 'NO'} / ${s.secondRunCompleted ? (s.secondRunSameDay ? 'YES (D0)' : 'YES') : 'NO'}`],
     ['Active Days', `${s.activeDaysCount}d (streak ${s.consecutiveActiveDays}d / best ${s.longestActiveDayStreak}d)`],
     ['Returning Sessions', String(s.returningSessionsCount)],
-    ['D1 / D3 Retention', `${s.d1Retained ? 'YES' : s.daysSinceInstall < 1 ? 'D0' : 'NO'} / ${s.d3Retained ? 'YES' : s.daysSinceInstall < 3 ? `D${s.daysSinceInstall}` : 'NO'}`],
-    ['D7 / D30 Retention', `${s.d7Retained ? 'YES' : s.daysSinceInstall < 7 ? `D${s.daysSinceInstall}` : 'NO'} / ${s.d30Retained ? 'YES' : s.daysSinceInstall < 30 ? `D${s.daysSinceInstall}` : 'NO'}`],
+    ['D1 / D7 Retention', `${s.d1Retained ? 'YES' : s.daysSinceInstall < 1 ? 'D0' : 'NO'} / ${s.d7Retained ? 'YES' : s.daysSinceInstall < 7 ? `D${s.daysSinceInstall}` : 'NO'}`],
+    ['Challenge Open/Start/End', `${s.challengesOpened} / ${s.challengesStarted} / ${s.challengesFinished} (${s.challengeWins}W-${s.challengeTies}T-${s.challengeLosses}L)`],
+    ['Share Outcomes', `Sh:${s.shareOutcomes.shared} Cp:${s.shareOutcomes.copied} Cn:${s.shareOutcomes.cancelled} PNG:${s.shareOutcomes.downloaded}`],
     ['Free Saves', `${s.freeRecoveryLandedAfter}/${s.freeRecoveriesTriggered}`],
     ['FPS / Quality', `${perfMonitor.getEstimatedFps()} • ${perfMonitor.getTier().toUpperCase()}`],
   ];
@@ -2534,7 +2602,7 @@ function syncUI(snap: GameSnapshot): void {
         challengeFairnessNote.textContent = `Ghost links & Classic records exclude assisted/revived runs (${reasonLabels.join(' + ')}) to keep rankings fair.`;
         challengeFairnessNote.classList.remove('hidden');
       } else {
-        challengeBtn.textContent = '⚔️ CHALLENGE FRIEND WITH GHOST';
+        challengeBtn.textContent = '⚔️ CHALLENGE FRIEND — RACE MY GHOST';
         challengeBtn.disabled = false;
         challengeBtn.classList.toggle('hidden', !canShareFairGhost);
         challengeFairnessNote.classList.add('hidden');
@@ -2708,7 +2776,11 @@ engine.onEvent((event) => {
       if (!trackedCurrentRun) {
         trackedCurrentRun = true;
         trackedRunEndThisRun = false;
-        analytics.trackRunStart(event.snapshot.mode, runStartedFromRetry, event.snapshot.skin);
+        const fromRetry = runStartedFromRetry;
+        analytics.trackRunStart(event.snapshot.mode, fromRetry, event.snapshot.skin);
+        if (event.snapshot.mode === 'challenge') {
+          analytics.trackChallengeStarted(fromRetry ? 'rematch' : 'invite');
+        }
         runStartedFromRetry = false;
       }
     } else if (event.snapshot.phase === 'title') {
@@ -3463,6 +3535,67 @@ challengeInviteRaceBtn.addEventListener('click', (e) => {
   engine.startChallenge(invite, 'playing');
 });
 
+// Highlight Card PNG Preview & Share handlers (strictly user-initiated)
+highlightCardBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+highlightCardBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openHighlightCardModal();
+});
+
+highlightCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+highlightCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closeHighlightCardModal();
+});
+
+highlightCardOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+highlightCardOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (e.target === highlightCardOverlay) closeHighlightCardModal();
+});
+
+highlightShareBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+highlightShareBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (!activeHighlightPayload) return;
+  const { dataUrl, card, mode } = activeHighlightPayload;
+  const res = await deliverHighlightCardShare({ dataUrl, card });
+  analytics.trackShare('highlight_card', mode, res.status);
+  showHighlightToast(res.message, res.status === 'error');
+});
+
+highlightDownloadBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+highlightDownloadBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!activeHighlightPayload) return;
+  const { dataUrl, card, mode } = activeHighlightPayload;
+  const ok = triggerPngDownload(dataUrl, `orbit-snap-score-${card.score}.png`);
+  analytics.trackShare('highlight_card', mode, ok ? 'downloaded' : 'error');
+  showHighlightToast(
+    ok ? 'Highlight card PNG saved!' : 'Could not save PNG on this device.',
+    !ok
+  );
+});
+
+highlightCopyBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+highlightCopyBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (!activeHighlightPayload) return;
+  const { card, mode } = activeHighlightPayload;
+  const res = await deliverShareOrCopy(
+    {
+      title: card.shareTitle,
+      text: card.shareText,
+      url: card.shareUrl,
+      clipboardText: card.shareText,
+      copiedMessage: card.hasChallengeLink ? 'Ghost challenge link copied!' : 'Share link copied!',
+    },
+    { share: undefined, nativeShare: undefined }
+  );
+  analytics.trackShare(card.hasChallengeLink ? 'challenge_link' : 'score_card', mode, res.status);
+  showHighlightToast(res.message, res.status === 'error');
+});
+
 challengeInviteDismissBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 challengeInviteDismissBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -3811,6 +3944,11 @@ window.addEventListener('keydown', (e) => {
       if (sid) simAds.cancel(sid);
       return;
     }
+    if (highlightCardOpen) {
+      e.preventDefault();
+      closeHighlightCardModal();
+      return;
+    }
     if (challengeInviteOpen) {
       e.preventDefault();
       dismissChallengeInvite();
@@ -3957,6 +4095,10 @@ initNativeBridge({
       const sid = simAdSessionId;
       closeSimulatedAdModal();
       if (sid) simAds.cancel(sid);
+      return true;
+    }
+    if (highlightCardOpen) {
+      closeHighlightCardModal();
       return true;
     }
     if (challengeInviteOpen) {

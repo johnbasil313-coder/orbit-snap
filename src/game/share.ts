@@ -92,7 +92,7 @@ export function formatShareCard(snap: GameSnapshot): string {
   return lines.join('\n');
 }
 
-export type ShareOutcomeStatus = 'shared' | 'copied' | 'cancelled' | 'error';
+export type ShareOutcomeStatus = 'shared' | 'copied' | 'cancelled' | 'downloaded' | 'error';
 
 export interface ShareResult {
   status: ShareOutcomeStatus;
@@ -110,6 +110,13 @@ export interface SharePayload {
 }
 
 export interface NativeShareRequest {
+  title: string;
+  text: string;
+  dialogTitle?: string;
+}
+
+export interface NativeShareImageRequest {
+  base64Png: string;
   title: string;
   text: string;
   dialogTitle?: string;

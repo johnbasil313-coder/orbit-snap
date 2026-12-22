@@ -3381,3 +3381,94 @@ body {
     padding: 11px 12px;
   }
 }
+
+/* =========================================================
+   Alpha 1.9.4: Prominent Ghost CTA + Highlight Card PNG Modal
+   ========================================================= */
+.challenge-cta-btn {
+  border: 1.5px solid rgba(255, 79, 216, 0.72) !important;
+  background: linear-gradient(135deg, rgba(56, 242, 255, 0.2), rgba(255, 62, 242, 0.26)) !important;
+  box-shadow: 0 0 18px rgba(255, 62, 242, 0.22);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.secondary-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.secondary-row-3 .secondary-btn {
+  padding: 10px 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+}
+
+.highlight-btn {
+  border-color: rgba(56, 242, 255, 0.45);
+  color: #dcfaff;
+}
+
+.highlight-card-overlay {
+  z-index: 44;
+  pointer-events: auto;
+  background: rgba(4, 7, 20, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom));
+  justify-content: center;
+}
+
+.highlight-card-modal {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 344px;
+  background: linear-gradient(165deg, rgba(16, 22, 54, 0.97), rgba(9, 13, 34, 0.99));
+  border: 1.5px solid rgba(56, 242, 255, 0.5);
+  border-radius: 22px;
+  padding: 14px 14px 14px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.7), 0 0 34px rgba(56, 242, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.highlight-preview-frame {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 6, 18, 0.75);
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px;
+}
+
+.highlight-card-img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(46vh, 330px);
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.highlight-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-height: 600px) {
+  .highlight-card-modal {
+    padding: 10px 12px 10px;
+    gap: 7px;
+  }
+  .highlight-card-img {
+    max-height: 240px;
+  }
+}
