@@ -39,6 +39,7 @@ import {
   isTrailPermanentlyUnlocked,
 } from './game/cosmetics';
 import { OrbitSnapEngine } from './game/engine';
+import { buildRevivalDialogModel } from './game/revivalDialog';
 import { HapticsManager } from './game/haptics';
 import {
   buildHighlightCardData,
@@ -238,8 +239,11 @@ const scChancesBadge = mustGet<HTMLSpanElement>('sc-chances-badge');
 const scScoreEl = mustGet<HTMLSpanElement>('sc-score');
 const scRoundEl = mustGet<HTMLDivElement>('sc-round');
 const scMilestoneGapEl = mustGet<HTMLDivElement>('sc-milestone-gap');
+const scSeparationNoteEl = mustGet<HTMLParagraphElement>('sc-separation-note');
 const scShardsEl = mustGet<HTMLElement>('sc-shards');
+const scAffordStatusEl = mustGet<HTMLSpanElement>('sc-afford-status');
 const scRemainingEl = mustGet<HTMLElement>('sc-remaining');
+const scRemainingSubEl = mustGet<HTMLSpanElement>('sc-remaining-sub');
 const scAdBtn = mustGet<HTMLButtonElement>('sc-ad-btn');
 const scShardsBtn = mustGet<HTMLButtonElement>('sc-shards-btn');
 const scRetryBtn = mustGet<HTMLButtonElement>('sc-retry-btn');
@@ -478,25 +482,6 @@ function isSecondChanceActive(): boolean {
     engine.canReviveCurrentRun() &&
     !secondChanceDismissedForCrash
   );
-}
-
-function computeNextMilestoneGapText(snap: GameSnapshot): string {
-  const classicBest = Math.max(snap.bestScore, snap.topEndless[0]?.score ?? 0);
-  if (classicBest > snap.score) {
-    const gap = classicBest - snap.score;
-    return `★ ${gap} pt${gap === 1 ? '' : 's'} to Classic Best (${classicBest})`;
-  }
-  if (snap.score < 100) {
-    const gap = 100 - snap.score;
-    return `★ ${gap} pt${gap === 1 ? '' : 's'} to Black Hole Milestone (100)`;
-  }
-  if (snap.score < 200) {
-    const gap = 200 - snap.score;
-    return `★ ${gap} pt${gap === 1 ? '' : 's'} to Celestial King (200)`;
-  }
-  const nextRoundScore = (Math.floor(snap.score / 10) + 1) * 10;
-  const gap = Math.max(1, nextRoundScore - snap.score);
-  return `★ ${gap} pt${gap === 1 ? '' : 's'} to Round ${snap.tier + 2} (${nextRoundScore})`;
 }
 
 function armTitlePlayGuard(ms = 300): void {
@@ -2648,23 +2633,29 @@ function syncUI(snap: GameSnapshot): void {
   gameoverOverlay.classList.toggle('hidden', snap.phase !== 'gameover' || showSecondChance);
 
   if (showSecondChance && snap.nextReviveShardCost !== null) {
-    const remaining = Math.max(0, snap.maxRevives - snap.revivesUsed);
-    scChancesBadge.textContent =
-      remaining === 1 ? 'FINAL REVIVAL' : `${remaining} REVIVALS LEFT`;
-    scScoreEl.textContent = String(snap.score);
-    scRoundEl.textContent = `ROUND ${snap.tier + 1}`;
-    scMilestoneGapEl.textContent = computeNextMilestoneGapText(snap);
-    scShardsEl.textContent = `◆ ${snap.shards}`;
-    scRemainingEl.textContent = `${remaining} / ${snap.maxRevives}`;
-    scAdBtn.textContent = '▶ WATCH AD & CONTINUE (SIMULATED)';
+    const sc = buildRevivalDialogModel(snap);
+    scChancesBadge.textContent = sc.revivalBadgeText;
+    scChancesBadge.classList.toggle('final', sc.isFinalRevival);
+    scScoreEl.textContent = String(sc.score);
+    scRoundEl.textContent = `ROUND ${sc.roundNumber}`;
+    scMilestoneGapEl.textContent = sc.calloutText;
+    scMilestoneGapEl.classList.toggle('neutral', sc.calloutTone === 'neutral');
+    scMilestoneGapEl.classList.toggle('near', sc.calloutTone === 'near');
+    scMilestoneGapEl.classList.toggle('beating', sc.calloutTone === 'beating');
+    scSeparationNoteEl.textContent = sc.separationNote;
+    scShardsEl.textContent = `◆ ${sc.shardsAvailable}`;
+    scAffordStatusEl.textContent = sc.affordStatusText;
+    scAffordStatusEl.classList.toggle('affordable', sc.canAffordShards);
+    scAffordStatusEl.classList.toggle('unaffordable', !sc.canAffordShards);
+    scRemainingEl.textContent = `${sc.revivalNumber} OF ${sc.maxRevives}`;
+    scRemainingSubEl.textContent = `${sc.remainingRevivals} left • 1 sim ad or ${sc.shardCost} ◆`;
+    scAdBtn.textContent = sc.adButtonLabel;
     scAdBtn.disabled = secondChanceActionLocked;
-    const cost = snap.nextReviveShardCost;
-    const canAffordShards = snap.shards >= cost;
-    scShardsBtn.textContent = canAffordShards
-      ? `USE ${cost} SHARDS & CONTINUE`
-      : `USE ${cost} SHARDS (NEED ${cost - snap.shards} MORE ◆)`;
-    scShardsBtn.disabled = !canAffordShards || secondChanceActionLocked;
+    scShardsBtn.textContent = sc.shardsButtonLabel;
+    scShardsBtn.disabled = !sc.canAffordShards || secondChanceActionLocked;
+    scRetryBtn.textContent = sc.retryButtonLabel;
     scRetryBtn.disabled = secondChanceActionLocked;
+    scFinishBtn.textContent = sc.finishButtonLabel;
     scFinishBtn.disabled = secondChanceActionLocked;
     shareToast.classList.add('hidden');
   } else if (snap.phase === 'gameover') {
@@ -3540,6 +3531,7 @@ scAdBtn.addEventListener('click', (e) => {
     onAbort: (reason) => {
       secondChanceActionLocked = false;
       secondChanceDismissedForCrash = false;
+      secondChanceGuardUntil = performance.now() + 300;
       syncUI(engine.getSnapshot());
       showGlobalToast(
         reason === 'failed'

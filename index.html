@@ -230,8 +230,8 @@
       >
         <div class="second-chance-card">
           <div class="sc-header-row">
-            <span class="sc-eyebrow">SECOND CHANCE</span>
-            <span id="sc-chances-badge" class="sc-chances-badge">2 REVIVALS LEFT</span>
+            <span class="sc-eyebrow">OPTIONAL REVIVAL</span>
+            <span id="sc-chances-badge" class="sc-chances-badge">REVIVAL 1 OF 2</span>
           </div>
 
           <div class="sc-score-row">
@@ -242,32 +242,42 @@
             <div class="sc-round-pill" id="sc-round">ROUND 1</div>
           </div>
 
-          <div id="sc-milestone-gap" class="sc-milestone-gap">★ 100 pts to Black Hole (100)</div>
+          <div id="sc-milestone-gap" class="sc-milestone-gap neutral">
+            Optional continue from last safe orbit &bull; 3s countdown, no shield
+          </div>
+
+          <p id="sc-separation-note" class="sc-separation-note">
+            Classic score is already saved. Reviving tracks separately on Revived Endless and never updates Classic.
+          </p>
 
           <div class="sc-meta-strip">
             <div class="sc-meta-pill">
-              <span class="sc-meta-label">SHARDS</span>
+              <span class="sc-meta-label">YOUR SHARDS</span>
               <strong id="sc-shards" class="sc-meta-val shard-val">◆ 0</strong>
+              <span id="sc-afford-status" class="sc-afford-status">NEED 25 MORE ◆</span>
             </div>
             <div class="sc-meta-pill">
-              <span class="sc-meta-label">REVIVALS LEFT</span>
-              <strong id="sc-remaining" class="sc-meta-val">2 / 2</strong>
+              <span class="sc-meta-label">REVIVAL</span>
+              <strong id="sc-remaining" class="sc-meta-val">1 OF 2</strong>
+              <span id="sc-remaining-sub" class="sc-afford-sub">2 left &bull; 1 sim ad or 25 ◆</span>
             </div>
           </div>
 
           <div class="sc-actions">
             <button id="sc-ad-btn" class="primary-btn sc-btn-ad" type="button">
-              ▶ WATCH AD &amp; CONTINUE (SIMULATED)
+              ▶ WATCH 1 AD &amp; CONTINUE (SIMULATED)
             </button>
             <button id="sc-shards-btn" class="sc-btn sc-btn-shards" type="button">
               USE 25 SHARDS &amp; CONTINUE
             </button>
-            <button id="sc-retry-btn" class="sc-btn sc-btn-retry" type="button">
-              TRY AGAIN (FREE)
-            </button>
-            <button id="sc-finish-btn" class="sc-btn sc-btn-finish" type="button">
-              FINISH &amp; VIEW RESULTS
-            </button>
+            <div class="sc-free-row">
+              <button id="sc-retry-btn" class="sc-btn sc-btn-retry" type="button">
+                TRY AGAIN (FREE)
+              </button>
+              <button id="sc-finish-btn" class="sc-btn sc-btn-finish" type="button">
+                FINISH &amp; VIEW RESULTS
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -1199,7 +1209,7 @@
             </div>
           </div>
 
-          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.6</p>
+          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.7</p>
         </div>
       </section>
 

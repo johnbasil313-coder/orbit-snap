@@ -2453,15 +2453,18 @@ body {
 
 .second-chance-card {
   pointer-events: auto;
-  width: min(336px, 92vw);
-  padding: 16px 15px 14px;
+  width: min(344px, 92vw);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 15px 14px 13px;
   border-radius: 20px;
   background: linear-gradient(165deg, rgba(14, 22, 54, 0.96), rgba(7, 11, 28, 0.98));
   border: 1.5px solid rgba(56, 242, 255, 0.48);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65), 0 0 28px rgba(56, 242, 255, 0.16);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   animation: cardPop 0.18s ease-out;
 }
 
@@ -2469,13 +2472,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .sc-eyebrow {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 900;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.15em;
   color: var(--cyan);
 }
 
@@ -2487,7 +2491,13 @@ body {
   color: #e6ceff;
   font-size: 9.5px;
   font-weight: 900;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.09em;
+}
+
+.sc-chances-badge.final {
+  background: rgba(255, 115, 179, 0.2);
+  border-color: rgba(255, 115, 179, 0.6);
+  color: #ffd3e8;
 }
 
 .sc-score-row {
@@ -2515,7 +2525,7 @@ body {
 }
 
 .sc-score-value {
-  font-size: 30px;
+  font-size: 29px;
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -2528,7 +2538,7 @@ body {
   background: rgba(56, 242, 255, 0.14);
   border: 1px solid rgba(56, 242, 255, 0.42);
   color: var(--cyan);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 900;
   letter-spacing: 0.1em;
 }
@@ -2536,13 +2546,38 @@ body {
 .sc-milestone-gap {
   padding: 6px 10px;
   border-radius: 10px;
-  background: rgba(255, 225, 86, 0.11);
-  border: 1px solid rgba(255, 225, 86, 0.36);
-  color: var(--gold);
-  font-size: 11px;
+  background: rgba(56, 242, 255, 0.08);
+  border: 1px solid rgba(56, 242, 255, 0.28);
+  color: #d7f5ff;
+  font-size: 10.5px;
   font-weight: 800;
+  line-height: 1.3;
   text-align: center;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
+}
+
+.sc-milestone-gap.near {
+  background: rgba(255, 225, 86, 0.12);
+  border-color: rgba(255, 225, 86, 0.42);
+  color: var(--gold);
+}
+
+.sc-milestone-gap.beating {
+  background: rgba(45, 255, 155, 0.12);
+  border-color: rgba(45, 255, 155, 0.46);
+  color: #8bffc7;
+}
+
+.sc-separation-note {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  line-height: 1.32;
+  color: #b5c4e4;
+  text-align: center;
 }
 
 .sc-meta-strip {
@@ -2552,52 +2587,82 @@ body {
 }
 
 .sc-meta-pill {
-  padding: 6px 10px;
+  padding: 6px 9px;
   border-radius: 11px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.09);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
 }
 
 .sc-meta-label {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--muted);
 }
 
 .sc-meta-val {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   color: #ffffff;
 }
 
+.sc-afford-status,
+.sc-afford-sub {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sc-afford-status.affordable {
+  color: #8bffc7;
+}
+
+.sc-afford-status.unaffordable {
+  color: #ffb8b8;
+}
+
+.sc-afford-sub {
+  color: var(--muted);
+}
+
 .sc-actions {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   margin-top: 2px;
+}
+
+.sc-free-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
 .sc-btn-ad {
   width: 100%;
-  padding: 12px 12px;
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  padding: 11px 10px;
+  font-size: 11.5px;
+  letter-spacing: 0.07em;
 }
 
 .sc-btn {
   width: 100%;
-  padding: 10px 12px;
+  padding: 9.5px 10px;
   border-radius: 13px;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.07em;
+  line-height: 1.2;
   cursor: pointer;
   transition: transform 0.12s ease, opacity 0.15s ease;
 }
@@ -2613,44 +2678,51 @@ body {
 }
 
 .sc-btn-shards:disabled {
-  opacity: 0.42;
+  opacity: 0.44;
   cursor: not-allowed;
 }
 
 .sc-btn-retry {
-  border: 1px solid rgba(56, 242, 255, 0.42);
-  background: rgba(56, 242, 255, 0.12);
-  color: #dcf7ff;
+  border: 1px solid rgba(56, 242, 255, 0.48);
+  background: rgba(56, 242, 255, 0.14);
+  color: #e6fbff;
 }
 
 .sc-btn-finish {
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--muted);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d4def5;
 }
 
 @media (max-height: 700px) {
   .second-chance-card {
-    padding: 12px 12px 11px;
-    gap: 7px;
+    padding: 11px 11px 10px;
+    gap: 6px;
   }
   .sc-score-value {
-    font-size: 26px;
+    font-size: 25px;
   }
   .sc-milestone-gap {
     padding: 5px 8px;
-    font-size: 10.5px;
+    font-size: 10px;
+  }
+  .sc-separation-note {
+    padding: 4px 7px;
+    font-size: 9.5px;
+  }
+  .sc-meta-pill {
+    padding: 5px 8px;
   }
   .sc-actions {
-    gap: 6px;
+    gap: 5px;
   }
   .sc-btn-ad {
-    padding: 10px 10px;
-    font-size: 11.5px;
+    padding: 9.5px 9px;
+    font-size: 11px;
   }
   .sc-btn {
-    padding: 8.5px 10px;
-    font-size: 11px;
+    padding: 8px 8px;
+    font-size: 10.2px;
   }
   #shop-preview-canvas {
     height: 58px;
@@ -3859,5 +3931,185 @@ body {
   .atlas-celebration-banner {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   Alpha 1.9.7 — Responsive Tablet & Phone Dialog Layouts (Portrait & Landscape)
+   Preserves clean Home simplicity while keeping all dialogs crisp & readable.
+   ========================================================================== */
+
+.pause-card,
+.welcome-card,
+.challenge-invite-card,
+.highlight-card-modal,
+.snap-replay-modal,
+.sim-ad-modal {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+/* Narrow phone polish (320px width) */
+@media (max-width: 350px) {
+  .second-chance-card {
+    width: min(312px, 95vw);
+    padding: 10px 10px 9px;
+    gap: 5.5px;
+  }
+  .sc-free-row {
+    gap: 5px;
+  }
+  .sc-btn-ad {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+  }
+  .sc-btn {
+    font-size: 9.8px;
+    letter-spacing: 0.04em;
+    padding: 8px 6px;
+  }
+}
+
+/* Portrait & Landscape Tablets (680px+ wide) */
+@media (min-width: 680px) and (min-height: 540px) {
+  .second-chance-card {
+    width: min(460px, 86vw);
+    padding: 22px 22px 20px;
+    gap: 12px;
+    border-radius: 24px;
+  }
+  .sc-eyebrow {
+    font-size: 12px;
+  }
+  .sc-chances-badge {
+    font-size: 11px;
+    padding: 4px 11px;
+  }
+  .sc-score-value {
+    font-size: 36px;
+  }
+  .sc-round-pill {
+    font-size: 11.5px;
+    padding: 5px 12px;
+  }
+  .sc-milestone-gap {
+    font-size: 12.5px;
+    padding: 8px 12px;
+  }
+  .sc-separation-note {
+    font-size: 11.5px;
+    padding: 7px 11px;
+  }
+  .sc-meta-pill {
+    padding: 9px 12px;
+  }
+  .sc-meta-label {
+    font-size: 10px;
+  }
+  .sc-meta-val {
+    font-size: 15px;
+  }
+  .sc-afford-status,
+  .sc-afford-sub {
+    font-size: 10.5px;
+  }
+  .sc-btn-ad {
+    padding: 14px 16px;
+    font-size: 13.5px;
+  }
+  .sc-btn {
+    padding: 12px 14px;
+    font-size: 12.5px;
+  }
+  .sc-free-row {
+    gap: 10px;
+  }
+
+  .gameover-card {
+    width: min(460px, 86vw);
+    padding: 24px 24px 20px;
+    border-radius: 28px;
+  }
+  .pause-card {
+    width: min(400px, 84vw);
+    padding: 26px 24px 22px;
+  }
+  .welcome-card,
+  .challenge-invite-card,
+  .highlight-card-modal,
+  .snap-replay-modal,
+  .sim-ad-modal {
+    width: min(460px, 86vw);
+    max-width: 460px;
+    padding: 22px 22px 20px;
+  }
+  .shop-modal {
+    width: min(600px, 88vw);
+    max-height: min(86dvh, 760px);
+    padding: 22px 22px 18px;
+    border-radius: 26px;
+  }
+  .atlas-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .progress-tabs-5 .modal-tab {
+    padding: 8px 6px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+}
+
+/* Landscape Tablets & Wide Landscape Viewports */
+@media (orientation: landscape) and (min-width: 760px) and (max-height: 820px) {
+  .overlay {
+    padding: max(46px, env(safe-area-inset-top) + 34px) 24px
+      max(14px, env(safe-area-inset-bottom) + 10px);
+  }
+  .second-chance-card,
+  .gameover-card,
+  .challenge-invite-card,
+  .welcome-card,
+  .sim-ad-modal {
+    width: min(490px, 80vw);
+    max-width: 490px;
+    max-height: calc(100dvh - 28px);
+  }
+  .shop-modal {
+    width: min(660px, 86vw);
+    max-height: calc(100dvh - 28px);
+  }
+  .highlight-preview-img {
+    max-height: 44dvh;
+  }
+  .snap-replay-canvas-wrap {
+    max-height: 46dvh;
+  }
+}
+
+/* Short Landscape Phones */
+@media (orientation: landscape) and (max-height: 520px) {
+  .overlay {
+    padding: max(10px, env(safe-area-inset-top) + 6px) 14px
+      max(10px, env(safe-area-inset-bottom) + 6px);
+  }
+  .second-chance-card,
+  .gameover-card {
+    width: min(440px, 92vw);
+    max-height: calc(100dvh - 20px);
+    padding: 11px 14px 10px;
+    gap: 6px;
+  }
+  .shop-modal {
+    width: min(560px, 94vw);
+    max-height: calc(100dvh - 20px);
+    padding: 12px 14px 10px;
+  }
+  .highlight-preview-img {
+    max-height: 36dvh;
+  }
+  .snap-replay-canvas-wrap {
+    max-height: 38dvh;
   }
 }
