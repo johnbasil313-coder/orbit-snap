@@ -1,5 +1,12 @@
 import './styles.css';
 import { SimulatedRewardedAdController, type SimulatedAdPlacement } from './game/ads';
+import {
+  NativeRewardedFlow,
+  describeNativeAdFailure,
+  formatAppVersionLabel,
+  getNativeAdsPlugin,
+  isNativeAdMobBetaBuild,
+} from './game/nativeAds';
 import { GameplayAnalytics } from './game/analytics';
 import { SoundEngine } from './game/audio';
 import {
@@ -159,6 +166,7 @@ const shopPreviewLabel = mustGet<HTMLSpanElement>('shop-preview-label');
 const shopTrialChip = mustGet<HTMLSpanElement>('shop-trial-chip');
 const shopDailyBonusSub = mustGet<HTMLSpanElement>('shop-daily-bonus-sub');
 const shopDailyBonusBtn = mustGet<HTMLButtonElement>('shop-daily-bonus-btn');
+const shopAdDisclaimer = mustGet<HTMLParagraphElement>('shop-ad-disclaimer');
 const shopToast = mustGet<HTMLParagraphElement>('shop-toast');
 const shopTabOrbs = mustGet<HTMLButtonElement>('shop-tab-orbs');
 const shopTabTrails = mustGet<HTMLButtonElement>('shop-tab-trails');
@@ -200,6 +208,7 @@ const globalStatusBox = mustGet<HTMLDivElement>('global-status-box');
 const globalRecordsList = mustGet<HTMLDivElement>('global-records-list');
 
 const simAdOverlay = mustGet<HTMLElement>('sim-ad-overlay');
+const simAdBadge = mustGet<HTMLDivElement>('sim-ad-badge');
 const simAdTitle = mustGet<HTMLHeadingElement>('sim-ad-title');
 const simAdRewardDesc = mustGet<HTMLParagraphElement>('sim-ad-reward-desc');
 const simAdProgressFill = mustGet<HTMLDivElement>('sim-ad-progress-fill');
@@ -396,6 +405,20 @@ const analytics = new GameplayAnalytics();
 const snapReplayRecorder = new SnapReplayRecorder();
 const snapReplayPlayer = new SnapReplayPlayer();
 const simAds = new SimulatedRewardedAdController();
+/**
+ * Beta 2.0: true ONLY in the explicit native `adsBeta` debug build (Google TEST ads, Google sample IDs).
+ * Web/guest and all other builds stay on the simulated flow; the beta build has NO mock fallback.
+ */
+const nativeAdsBeta = isNativeAdMobBetaBuild();
+const nativeAdFlow = nativeAdsBeta ? new NativeRewardedFlow(getNativeAdsPlugin()) : null;
+const AD_TAG = nativeAdsBeta ? 'GOOGLE TEST AD' : 'SIM AD';
+const AD_NOUN = nativeAdsBeta ? 'Google test ad' : 'Simulated ad';
+let nativeAdRetry: (() => void) | null = null;
+settingsVersionLabel.textContent = formatAppVersionLabel(APP_VERSION_LABEL, nativeAdsBeta);
+if (nativeAdsBeta) {
+  shopAdDisclaimer.innerHTML =
+    'All ads are <strong>Google TEST Ads</strong> — opt-in, cancellable &amp; zero forced ads.';
+}
 const cloudAdapter = new FirebaseConfigGatedAdapter();
 const globalLeaderboard = new FirestoreGlobalLeaderboardProvider(cloudAdapter.getConfigStatus());
 const sound = new SoundEngine(
@@ -811,7 +834,11 @@ function renderSettingsModal(): void {
 
   settingsNicknameInput.value = engine.stats.guestNickname;
   settingsCountrySelect.value = engine.stats.countryCode;
-  settingsVersionLabel.textContent = `Orbit Snap • ${APP_VERSION_LABEL}`;
+  settingsVersionLabel.textContent = formatAppVersionLabel(APP_VERSION_LABEL, nativeAdsBeta);
+if (nativeAdsBeta) {
+  shopAdDisclaimer.innerHTML =
+    'All ads are <strong>Google TEST Ads</strong> — opt-in, cancellable &amp; zero forced ads.';
+}
   renderSettingsCloudSection();
 }
 
@@ -946,7 +973,109 @@ function closeSimulatedAdModal(): void {
   simAdOpen = false;
   simAdReady = false;
   simAdSessionId = null;
+  nativeAdRetry = null;
+  // Native beta: abort any in-flight load (no-op once settled) so a late result can never grant.
+  nativeAdFlow?.cancel();
+  simAdClaimBtn.classList.remove('hidden');
+  simAdFailBtn.classList.remove('hidden');
   simAdOverlay.classList.add('hidden');
+}
+
+/**
+ * Beta 2.0: shows a REAL Google rewarded TEST ad through the native plugin. Never auto-shown (always called
+ * from an explicit user tap), never mocked, grants exactly once and only after Google's earned callback and
+ * the ad being dismissed. The simulated controller is reused purely as the single-credit state machine.
+ */
+function openNativeTestAd(params: {
+  placement: SimulatedAdPlacement;
+  title: string;
+  rewardDesc: string;
+  onReward: () => void;
+  onAbort?: (reason: 'cancelled' | 'failed') => void;
+}): void {
+  if (!nativeAdFlow) return;
+  const session = simAds.start({
+    placement: params.placement,
+    rewardLabel: params.rewardDesc,
+    onReward: params.onReward,
+    onSettled: (outcome) => {
+      if (outcome === 'cancelled' || outcome === 'failed') {
+        params.onAbort?.(outcome);
+      }
+    },
+  });
+  if (!session) return;
+  const sid = session.sessionId;
+
+  simAdOpen = true;
+  simAdReady = false;
+  simAdSessionId = sid;
+  simAdBadge.textContent = 'GOOGLE TEST AD • BETA • NO REAL MONEY';
+  simAdTitle.textContent = params.title;
+  simAdRewardDesc.textContent = `${params.rewardDesc} Reward is granted only if you watch the full Google test ad.`;
+  simAdProgressFill.style.width = '15%';
+  simAdClaimBtn.classList.add('hidden');
+  simAdFailBtn.classList.add('hidden');
+  simAdStatus.textContent = 'Loading Google test ad… (cancel any time, nothing is charged)';
+  simAdOverlay.classList.remove('hidden');
+
+  const launch = (): void => {
+    simAdClaimBtn.classList.add('hidden');
+    simAdProgressFill.style.width = '15%';
+    simAdCancelBtn.textContent = 'CANCEL (0 REWARD)';
+    simAdStatus.textContent = 'Loading Google test ad… (cancel any time, nothing is charged)';
+    nativeAdRetry = null;
+    const started = nativeAdFlow.start({
+      placement: params.placement,
+      onState: (state) => {
+        if (simAdSessionId !== sid) return;
+        if (state === 'initializing') {
+          simAdStatus.textContent = 'Starting Google Mobile Ads (test mode)…';
+          simAdProgressFill.style.width = '30%';
+        } else if (state === 'loading') {
+          simAdStatus.textContent = 'Requesting Google test ad…';
+          simAdProgressFill.style.width = '50%';
+        } else if (state === 'loaded') {
+          simAdStatus.textContent = 'Google test ad ready…';
+          simAdProgressFill.style.width = '80%';
+        } else if (state === 'shown') {
+          simAdStatus.textContent = 'Google test ad playing…';
+          simAdProgressFill.style.width = '100%';
+        }
+      },
+      onSettled: (result) => {
+        if (simAdSessionId !== sid) return;
+        if (result.earned) {
+          closeSimulatedAdModal();
+          sound.unlock();
+          simAds.complete(sid);
+          return;
+        }
+        if (result.outcome === 'failed' || result.outcome === 'timeout') {
+          // Stay on the dialog with a FREE retry; nothing was charged or granted.
+          if (result.message) console.warn('[Beta2.0 test ad]', result.failureKind, result.message);
+          simAdProgressFill.style.width = '0%';
+          simAdStatus.textContent = `${describeNativeAdFailure(result.failureKind)} Nothing was charged.`;
+          simAdClaimBtn.textContent = 'RETRY TEST AD (FREE)';
+          simAdClaimBtn.disabled = false;
+          simAdClaimBtn.classList.remove('hidden');
+          simAdCancelBtn.textContent = 'CLOSE (NO CHARGE)';
+          nativeAdRetry = launch;
+          return;
+        }
+        // Dismissed before earning (or cancelled): no reward, no charge.
+        closeSimulatedAdModal();
+        sound.unlock();
+        simAds.cancel(sid);
+      },
+    });
+    if (started === null) {
+      // Duplicate/busy start: treat as a no-charge failure on this dialog.
+      closeSimulatedAdModal();
+      simAds.fail(sid);
+    }
+  };
+  launch();
 }
 
 function openSimulatedAd(params: {
@@ -957,6 +1086,10 @@ function openSimulatedAd(params: {
   onAbort?: (reason: 'cancelled' | 'failed') => void;
 }): void {
   if (simAdOpen) return;
+  if (nativeAdsBeta) {
+    openNativeTestAd(params);
+    return;
+  }
   const session = simAds.start({
     placement: params.placement,
     rewardLabel: params.rewardDesc,
@@ -1452,11 +1585,11 @@ function renderShopModal(): void {
   const canDailyBonus = engine.canClaimDailyAdBonus();
   shopDailyBonusBtn.disabled = !canDailyBonus;
   shopDailyBonusBtn.textContent = canDailyBonus
-    ? `+${DAILY_AD_BONUS_SHARDS} ◆ SIM AD (1/1)`
+    ? `+${DAILY_AD_BONUS_SHARDS} ◆ ${AD_TAG} (1/1)`
     : 'CLAIMED (0/1)';
   shopDailyBonusBtn.classList.toggle('equipped', !canDailyBonus);
   shopDailyBonusSub.textContent = canDailyBonus
-    ? `+${DAILY_AD_BONUS_SHARDS} ◆ once/day via optional Simulated Ad (1/1 left)`
+    ? `+${DAILY_AD_BONUS_SHARDS} ◆ once/day via optional ${nativeAdsBeta ? 'Google test ad' : 'Simulated Ad'} (1/1 left)`
     : 'Daily bonus claimed — resets tomorrow (0/1 left)';
 
   const effectiveOrbId = getEffectiveOrbId(engine.stats);
@@ -1561,15 +1694,17 @@ function renderShopModal(): void {
         adBtn.className = `shop-action-btn ad-btn${activeTrial ? ' trial-active' : ''}`;
         adBtn.textContent =
           progress === 0
-            ? `TRY 3R (1 AD)`
-            : `SIM AD (${progress}/${skin.adCost})`;
+            ? nativeAdsBeta
+              ? 'TRY 3R (1 TEST AD)'
+              : 'TRY 3R (1 AD)'
+            : `${nativeAdsBeta ? 'TEST AD' : 'SIM AD'} (${progress}/${skin.adCost})`;
         adBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           sound.unlock();
           previewOrbId = skin.id;
           openSimulatedAd({
             placement: 'orb_trial_unlock',
-            title: `SIM AD • ${skin.name}`,
+            title: `${AD_TAG} • ${skin.name}`,
             rewardDesc: `Grants 3-run trial + counts toward permanent unlock (${progress + 1}/${skin.adCost}).`,
             onReward: () => {
               const res = engine.creditSimulatedAdForOrb(skin.id);
@@ -1587,8 +1722,8 @@ function renderShopModal(): void {
             onAbort: (reason) => {
               showShopToast(
                 reason === 'failed'
-                  ? 'Simulated ad failed — 0 progress credited'
-                  : 'Simulated ad cancelled — 0 progress credited',
+                  ? `${AD_NOUN} failed — 0 progress credited`
+                  : `${AD_NOUN} cancelled — 0 progress credited`,
                 true
               );
             },
@@ -1719,15 +1854,17 @@ function renderShopModal(): void {
       btn.className = `shop-action-btn ad-btn${activeTrial ? ' trial-active' : ''}`;
       btn.textContent =
         progress === 0
-          ? `TRY 3R (1 AD)`
-          : `AD (${progress}/${trail.adCost})`;
+          ? nativeAdsBeta
+            ? 'TRY 3R (1 TEST AD)'
+            : 'TRY 3R (1 AD)'
+          : `${nativeAdsBeta ? 'TEST AD' : 'AD'} (${progress}/${trail.adCost})`;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         sound.unlock();
         previewTrailId = trail.id;
         openSimulatedAd({
           placement: 'trail_trial_unlock',
-          title: `SIM AD • ${trail.name}`,
+          title: `${AD_TAG} • ${trail.name}`,
           rewardDesc: `Grants 3-run trail trial + counts toward permanent unlock (${progress + 1}/${trail.adCost}).`,
           onReward: () => {
             const res = engine.creditSimulatedAdForTrail(trail.id);
@@ -1744,8 +1881,8 @@ function renderShopModal(): void {
           onAbort: (reason) => {
             showShopToast(
               reason === 'failed'
-                ? 'Simulated ad failed — 0 progress credited'
-                : 'Simulated ad cancelled — 0 progress credited',
+                ? `${AD_NOUN} failed — 0 progress credited`
+                : `${AD_NOUN} cancelled — 0 progress credited`,
               true
             );
           },
@@ -2633,7 +2770,9 @@ function syncUI(snap: GameSnapshot): void {
   gameoverOverlay.classList.toggle('hidden', snap.phase !== 'gameover' || showSecondChance);
 
   if (showSecondChance && snap.nextReviveShardCost !== null) {
-    const sc = buildRevivalDialogModel(snap);
+    const sc = buildRevivalDialogModel(snap, {
+      adTag: nativeAdsBeta ? 'GOOGLE TEST AD' : 'SIMULATED',
+    });
     scChancesBadge.textContent = sc.revivalBadgeText;
     scChancesBadge.classList.toggle('final', sc.isFinalRevival);
     scScoreEl.textContent = String(sc.score);
@@ -2648,7 +2787,7 @@ function syncUI(snap: GameSnapshot): void {
     scAffordStatusEl.classList.toggle('affordable', sc.canAffordShards);
     scAffordStatusEl.classList.toggle('unaffordable', !sc.canAffordShards);
     scRemainingEl.textContent = `${sc.revivalNumber} OF ${sc.maxRevives}`;
-    scRemainingSubEl.textContent = `${sc.remainingRevivals} left • 1 sim ad or ${sc.shardCost} ◆`;
+    scRemainingSubEl.textContent = `${sc.remainingRevivals} left • 1 ${nativeAdsBeta ? 'test ad' : 'sim ad'} or ${sc.shardCost} ◆`;
     scAdBtn.textContent = sc.adButtonLabel;
     scAdBtn.disabled = secondChanceActionLocked;
     scShardsBtn.textContent = sc.shardsButtonLabel;
@@ -2721,7 +2860,7 @@ function syncUI(snap: GameSnapshot): void {
         doubleShardsBtn.textContent = `✓ RUN SHARDS DOUBLED (${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT TODAY)`;
       } else if (snap.canDoubleRunShards && snap.dailyDoubleShardsRemaining > 0) {
         doubleShardsBtn.disabled = false;
-        doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • SIM AD • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT)`;
+        doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • ${nativeAdsBeta ? 'TEST AD' : 'SIM AD'} • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT)`;
       } else {
         doubleShardsBtn.disabled = true;
         doubleShardsBtn.textContent = `×2 RUN SHARDS • DAILY LIMIT (0/${snap.dailyDoubleShardsLimit} LEFT)`;
@@ -3462,8 +3601,8 @@ shopDailyBonusBtn.addEventListener('click', (e) => {
     onAbort: (reason) => {
       showShopToast(
         reason === 'failed'
-          ? 'Simulated ad failed — no shards granted'
-          : 'Simulated ad cancelled — no shards granted',
+          ? `${AD_NOUN} failed — no shards granted`
+          : `${AD_NOUN} cancelled — no shards granted`,
         true
       );
     },
@@ -3476,6 +3615,14 @@ simAdOverlay.addEventListener('click', (e) => e.stopPropagation());
 
 simAdClaimBtn.addEventListener('click', (e) => {
   e.stopPropagation();
+  if (nativeAdRetry) {
+    // Native beta failure state: free retry (a brand-new Google test ad request, no charge).
+    const retry = nativeAdRetry;
+    nativeAdRetry = null;
+    retry();
+    return;
+  }
+  if (nativeAdsBeta) return; // Never claim without Google's earned callback.
   if (!simAdReady || !simAdSessionId) return;
   const sid = simAdSessionId;
   closeSimulatedAdModal();
@@ -3535,8 +3682,8 @@ scAdBtn.addEventListener('click', (e) => {
       syncUI(engine.getSnapshot());
       showGlobalToast(
         reason === 'failed'
-          ? 'Simulated ad failed — still on Second Chance, no charge'
-          : 'Simulated ad cancelled — still on Second Chance, no charge',
+          ? `${AD_NOUN} failed — still on Second Chance, no charge`
+          : `${AD_NOUN} cancelled — still on Second Chance, no charge`,
         true
       );
     },
@@ -3615,8 +3762,8 @@ doubleShardsBtn.addEventListener('click', (e) => {
     onAbort: (reason) => {
       showGlobalToast(
         reason === 'failed'
-          ? 'Simulated ad failed — 0 shards & 0 daily uses spent'
-          : 'Simulated ad cancelled — 0 shards & 0 daily uses spent',
+          ? `${AD_NOUN} failed — 0 shards & 0 daily uses spent`
+          : `${AD_NOUN} cancelled — 0 shards & 0 daily uses spent`,
         true
       );
     },

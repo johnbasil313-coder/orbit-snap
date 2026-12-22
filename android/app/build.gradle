@@ -27,6 +27,13 @@ android {
         }
     }
     buildTypes {
+        // Beta 2.0: explicit AdMob TEST-ad build (Google sample IDs only). Built with `assembleAdsBeta`.
+        // The Google Mobile Ads SDK, its manifest app id and the native plugin exist ONLY in this build type;
+        // debug/release variants contain no ad SDK and never issue an ad request.
+        adsBeta {
+            initWith debug
+            matchingFallbacks = ['debug']
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -42,6 +49,8 @@ dependencies {
     implementation "androidx.credentials:credentials:1.5.0"
     implementation "androidx.credentials:credentials-play-services-auth:1.5.0"
     implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
+    // Beta 2.0 test-ad build only (not present in debug/release).
+    adsBetaImplementation "com.google.android.gms:play-services-ads:25.6.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

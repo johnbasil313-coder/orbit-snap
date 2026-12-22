@@ -70,7 +70,8 @@ export function buildRevivalDialogModel(
     | 'nextReviveShardCost'
     | 'topRevivedEndless'
     | 'classicRunScore'
-  >
+  >,
+  options: { adTag?: string } = {}
 ): RevivalDialogModel {
   const score = Math.max(0, Math.floor(snap.score));
   const roundNumber = Math.max(1, Math.floor(snap.tier) + 1);
@@ -138,7 +139,8 @@ export function buildRevivalDialogModel(
     ? `AFFORDABLE • ${shardCost} ◆`
     : `NEED ${shardShortfall} MORE ◆`;
 
-  const adButtonLabel = '▶ WATCH 1 AD & CONTINUE (SIMULATED)';
+  const adTag = options.adTag ?? 'SIMULATED';
+  const adButtonLabel = `▶ WATCH 1 AD & CONTINUE (${adTag})`;
   const shardsButtonLabel = canAffordShards
     ? `USE ${shardCost} SHARDS & CONTINUE`
     : `USE ${shardCost} SHARDS (NEED ${shardShortfall} MORE ◆)`;

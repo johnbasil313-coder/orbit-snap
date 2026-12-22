@@ -8,6 +8,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.Plugin;
 
 /**
  * Orbit Snap Android MainActivity
@@ -21,9 +22,24 @@ public class MainActivity extends BridgeActivity {
         SplashScreen.installSplashScreen(this);
         registerPlugin(OrbitSnapGoogleAuthPlugin.class);
         registerPlugin(OrbitSnapSharePlugin.class);
+        registerAdMobBetaPluginIfPresent();
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         enableImmersiveFullscreen();
+    }
+
+    /**
+     * Beta 2.0: the AdMob TEST-ad plugin only exists in the explicit `adsBeta` build type. In every other
+     * build the class is absent, nothing is registered, and no ad SDK is ever touched.
+     */
+    @SuppressWarnings("unchecked")
+    private void registerAdMobBetaPluginIfPresent() {
+        try {
+            Class<?> cls = Class.forName("com.orbitsnap.game.OrbitSnapAdMobBetaPlugin");
+            registerPlugin((Class<? extends Plugin>) cls);
+        } catch (ClassNotFoundException ignored) {
+            // Not an adsBeta build: simulated ads / no ads, exactly as before.
+        }
     }
 
     @Override
