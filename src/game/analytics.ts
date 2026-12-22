@@ -104,6 +104,13 @@ export interface AnalyticsStore {
   challengeLosses: number;
   firstRunDate: string | null;
   secondRunDate: string | null;
+  /** Exact return-to-play retention anchored strictly on first completed run + subsequent play dates */
+  completedRunsCount: number;
+  firstCompletedRunDate: string | null;
+  secondCompletedRunDate: string | null;
+  playDates: string[];
+  exactD1Returned: boolean;
+  exactD7Returned: boolean;
   shareOutcomes: ShareOutcomeCounts;
   highlightCardsShared: number;
   highlightCardsDownloaded: number;
@@ -191,6 +198,13 @@ export interface AnalyticsSummary {
   secondRunCompleted: boolean;
   secondRunDate: string | null;
   secondRunSameDay: boolean;
+  /** Exact return-to-play retention (diff === 1 and diff === 7 from first completed run) */
+  completedRunsCount: number;
+  firstCompletedRunDate: string | null;
+  daysSinceFirstCompletedRun: number | null;
+  playDaysCount: number;
+  exactD1Returned: boolean;
+  exactD7Returned: boolean;
   shareOutcomes: ShareOutcomeCounts;
   highlightCardsShared: number;
   highlightCardsDownloaded: number;
@@ -278,6 +292,12 @@ function makeDefaultStore(today = getTodayDateString()): AnalyticsStore {
     challengeLosses: 0,
     firstRunDate: null,
     secondRunDate: null,
+    completedRunsCount: 0,
+    firstCompletedRunDate: null,
+    secondCompletedRunDate: null,
+    playDates: [],
+    exactD1Returned: false,
+    exactD7Returned: false,
     shareOutcomes: emptyShareOutcomes(),
     highlightCardsShared: 0,
     highlightCardsDownloaded: 0,
@@ -388,6 +408,26 @@ function sanitizeStore(
   const optDate = (v: unknown): string | null =>
     typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
 
+  const firstCompletedRunDate = optDate(raw.firstCompletedRunDate);
+  const secondCompletedRunDate = optDate(raw.secondCompletedRunDate);
+  const playDates = dateList(raw.playDates);
+  if (firstCompletedRunDate && !playDates.includes(firstCompletedRunDate)) {
+    playDates.push(firstCompletedRunDate);
+    playDates.sort();
+  }
+  let exactD1Returned = raw.exactD1Returned === true;
+  let exactD7Returned = raw.exactD7Returned === true;
+  if (firstCompletedRunDate) {
+    for (const d of playDates) {
+      const diff = daysBetweenDates(firstCompletedRunDate, d);
+      if (diff === 1) exactD1Returned = true;
+      if (diff === 7) exactD7Returned = true;
+    }
+  } else {
+    exactD1Returned = false;
+    exactD7Returned = false;
+  }
+
   return {
     version: 2,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
@@ -413,6 +453,12 @@ function sanitizeStore(
     challengeLosses: Math.floor(num(raw.challengeLosses)),
     firstRunDate: optDate(raw.firstRunDate),
     secondRunDate: optDate(raw.secondRunDate),
+    completedRunsCount: Math.floor(num(raw.completedRunsCount)),
+    firstCompletedRunDate,
+    secondCompletedRunDate,
+    playDates,
+    exactD1Returned,
+    exactD7Returned,
     shareOutcomes,
     highlightCardsShared: Math.floor(num(raw.highlightCardsShared)),
     highlightCardsDownloaded: Math.floor(num(raw.highlightCardsDownloaded)),
@@ -572,6 +618,10 @@ export class GameplayAnalytics {
     } else if (this.store.secondRunDate === null && this.store.totalRuns >= 2) {
       this.store.secondRunDate = today;
     }
+    // Subsequent return-to-play dates count ONLY after a first completed run exists
+    if (this.store.firstCompletedRunDate !== null) {
+      this.recordSubsequentPlayDate(today);
+    }
     if (isRetry) this.store.retryRuns += 1;
     if (mode === 'daily') {
       this.store.dailyRuns += 1;
@@ -674,6 +724,16 @@ export class GameplayAnalytics {
       });
     }
     this.pendingFreeRecoveryFollowup = false;
+    const today = this.todayFn();
+    this.touchActiveDate(today);
+    this.store.completedRunsCount += 1;
+    if (this.store.firstCompletedRunDate === null) {
+      this.store.firstCompletedRunDate = today;
+    } else if (this.store.secondCompletedRunDate === null && this.store.completedRunsCount >= 2) {
+      this.store.secondCompletedRunDate = today;
+    }
+    this.recordSubsequentPlayDate(today);
+
     this.store.totalScore += Math.max(0, params.score);
     this.store.highestRound = Math.max(this.store.highestRound, deathRound);
     this.store.failReasons[params.failReason] =
@@ -1019,14 +1079,23 @@ export class GameplayAnalytics {
       challengeWins: this.store.challengeWins,
       challengeTies: this.store.challengeTies,
       challengeLosses: this.store.challengeLosses,
-      firstRunCompleted: this.store.firstRunDate !== null || this.store.totalRuns >= 1,
-      firstRunDate: this.store.firstRunDate,
-      secondRunCompleted: this.store.secondRunDate !== null || this.store.totalRuns >= 2,
-      secondRunDate: this.store.secondRunDate,
+      firstRunCompleted: this.store.firstCompletedRunDate !== null,
+      firstRunDate: this.store.firstCompletedRunDate ?? this.store.firstRunDate,
+      secondRunCompleted: this.store.secondCompletedRunDate !== null,
+      secondRunDate: this.store.secondCompletedRunDate ?? this.store.secondRunDate,
       secondRunSameDay:
-        this.store.firstRunDate !== null &&
-        this.store.secondRunDate !== null &&
-        this.store.firstRunDate === this.store.secondRunDate,
+        this.store.firstCompletedRunDate !== null &&
+        this.store.secondCompletedRunDate !== null &&
+        this.store.firstCompletedRunDate === this.store.secondCompletedRunDate,
+      completedRunsCount: this.store.completedRunsCount,
+      firstCompletedRunDate: this.store.firstCompletedRunDate,
+      daysSinceFirstCompletedRun:
+        this.store.firstCompletedRunDate !== null
+          ? daysBetweenDates(this.store.firstCompletedRunDate, today)
+          : null,
+      playDaysCount: this.store.playDates.length,
+      exactD1Returned: this.store.exactD1Returned,
+      exactD7Returned: this.store.exactD7Returned,
       shareOutcomes: { ...this.store.shareOutcomes },
       highlightCardsShared: this.store.highlightCardsShared,
       highlightCardsDownloaded: this.store.highlightCardsDownloaded,
@@ -1087,6 +1156,13 @@ export class GameplayAnalytics {
       ['d7_retained', s.d7Retained],
       ['d14_retained', s.d14Retained],
       ['d30_retained', s.d30Retained],
+      ['rolling_d1_plus_retained', s.d1Retained],
+      ['rolling_d7_plus_retained', s.d7Retained],
+      ['first_completed_run_date', s.firstCompletedRunDate ?? 'none'],
+      ['completed_runs_count', s.completedRunsCount],
+      ['play_days_count', s.playDaysCount],
+      ['exact_d1_returned', s.exactD1Returned],
+      ['exact_d7_returned', s.exactD7Returned],
       ['sessions', s.sessionsCount],
       ['total_active_seconds', s.totalActiveSeconds.toFixed(1)],
       ['avg_session_seconds', s.avgSessionSeconds.toFixed(1)],
@@ -1177,6 +1253,25 @@ export class GameplayAnalytics {
     if (!this.store.activeDates.includes(today)) {
       this.store.activeDates.push(today);
       this.store.activeDates.sort();
+    }
+  }
+
+  /**
+   * Records a play date and updates exact Day 1 (`diff === 1`) and Day 7 (`diff === 7`)
+   * return-to-play flags relative to `firstCompletedRunDate`. Never sets D1 on D7,
+   * never sets either on D8+, and never triggers before a first run has completed.
+   */
+  private recordSubsequentPlayDate(today: string): void {
+    if (!this.store.playDates.includes(today)) {
+      this.store.playDates.push(today);
+      this.store.playDates.sort();
+    }
+    if (this.store.firstCompletedRunDate === null) return;
+    const diff = daysBetweenDates(this.store.firstCompletedRunDate, today);
+    if (diff === 1) {
+      this.store.exactD1Returned = true;
+    } else if (diff === 7) {
+      this.store.exactD7Returned = true;
     }
   }
 

@@ -2264,12 +2264,19 @@ function renderAnalyticsDashboard(): void {
   }
 
   // Retention, Challenge Funnel & runtime performance metadata (strictly local-only, zero PII/IDs)
+  const formatExactRet = (returned: boolean, targetDay: number): string => {
+    if (returned) return 'YES';
+    if (s.daysSinceFirstCompletedRun === null) return 'NO PLAY';
+    if (s.daysSinceFirstCompletedRun < targetDay) return `D${s.daysSinceFirstCompletedRun}`;
+    return 'NO';
+  };
   const metas: [string, string][] = [
     ['Install Day', s.firstSeenDate],
     ['1st / 2nd Run', `${s.firstRunCompleted ? 'YES' : 'NO'} / ${s.secondRunCompleted ? (s.secondRunSameDay ? 'YES (D0)' : 'YES') : 'NO'}`],
-    ['Active Days', `${s.activeDaysCount}d (streak ${s.consecutiveActiveDays}d / best ${s.longestActiveDayStreak}d)`],
+    ['Active / Play Days', `${s.activeDaysCount}d / ${s.playDaysCount}d (streak ${s.consecutiveActiveDays}d)`],
     ['Returning Sessions', String(s.returningSessionsCount)],
-    ['D1 / D7 Retention', `${s.d1Retained ? 'YES' : s.daysSinceInstall < 1 ? 'D0' : 'NO'} / ${s.d7Retained ? 'YES' : s.daysSinceInstall < 7 ? `D${s.daysSinceInstall}` : 'NO'}`],
+    ['Exact D1 / D7 Play', `${formatExactRet(s.exactD1Returned, 1)} / ${formatExactRet(s.exactD7Returned, 7)}`],
+    ['Rolling D1+ / D7+', `${s.d1Retained ? 'YES' : s.daysSinceInstall < 1 ? 'D0' : 'NO'} / ${s.d7Retained ? 'YES' : s.daysSinceInstall < 7 ? `D${s.daysSinceInstall}` : 'NO'}`],
     ['Challenge Open/Start/End', `${s.challengesOpened} / ${s.challengesStarted} / ${s.challengesFinished} (${s.challengeWins}W-${s.challengeTies}T-${s.challengeLosses}L)`],
     ['Share Outcomes', `Sh:${s.shareOutcomes.shared} Cp:${s.shareOutcomes.copied} Cn:${s.shareOutcomes.cancelled} PNG:${s.shareOutcomes.downloaded}`],
     ['Free Saves', `${s.freeRecoveryLandedAfter}/${s.freeRecoveriesTriggered}`],

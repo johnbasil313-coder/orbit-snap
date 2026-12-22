@@ -288,8 +288,125 @@ describe('Alpha 1.9.4 — Local Privacy-First Retention & Challenge Funnel Measu
     expect(jsonExport).not.toContain('challengeId');
     expect(csvExport).toContain('first_run_completed,true');
     expect(csvExport).toContain('second_run_completed,true');
+    expect(csvExport).toContain('exact_d1_returned,true');
+    expect(csvExport).toContain('exact_d7_returned,true');
+    expect(csvExport).toContain('rolling_d1_plus_retained,true');
+    expect(csvExport).toContain('rolling_d7_plus_retained,true');
     expect(csvExport).toContain('challenges_started,2');
     expect(csvExport).toContain('challenges_finished,2');
     expect(csvExport).toContain('highlight_cards_downloaded,1');
+  });
+
+  it('enforces exact D1/D7 return-to-play strictly: D7 only never sets D1, D8 only sets neither, launch without playing never counts, and flags persist across reloads', () => {
+    // Case A: First launch without playing (even reopening on D1 & D7 without playing) never counts
+    let dateA = '2026-12-22';
+    const noPlay = new GameplayAnalytics({
+      persist: false,
+      todayFn: () => dateA,
+      nowFn: () => Date.parse(`${dateA}T10:00:00Z`),
+    });
+    dateA = '2026-12-23';
+    noPlay.resumeSession();
+    dateA = '2026-12-29';
+    noPlay.resumeSession();
+    // Even starting a run without completing it does not establish firstCompletedRunDate
+    noPlay.trackRunStart('endless', false, 'pulse');
+    const sumA = noPlay.getSummary();
+    expect(sumA.firstCompletedRunDate).toBeNull();
+    expect(sumA.firstRunCompleted).toBe(false);
+    expect(sumA.exactD1Returned).toBe(false);
+    expect(sumA.exactD7Returned).toBe(false);
+
+    // Case B: Completed run on D0, then ONLY returns to play on D7 -> sets exactD7Returned ONLY (never exactD1Returned!)
+    let dateB = '2026-12-22';
+    const d7Only = new GameplayAnalytics({
+      persist: false,
+      todayFn: () => dateB,
+      nowFn: () => Date.parse(`${dateB}T10:00:00Z`),
+    });
+    d7Only.trackRunStart('endless', false, 'pulse');
+    d7Only.trackRunEnd({ mode: 'endless', score: 10, round: 2, failReason: 'missed' });
+    // Merely opening app on D1 without playing must NOT set exactD1Returned
+    dateB = '2026-12-23';
+    d7Only.resumeSession();
+    expect(d7Only.getSummary().exactD1Returned).toBe(false);
+
+    // Return to play on exact D7 (2026-12-29)
+    dateB = '2026-12-29';
+    d7Only.trackRunStart('endless', false, 'pulse');
+    d7Only.trackRunEnd({ mode: 'endless', score: 14, round: 2, failReason: 'too_late' });
+    const sumB = d7Only.getSummary();
+    expect(sumB.firstCompletedRunDate).toBe('2026-12-22');
+    expect(sumB.exactD1Returned).toBe(false);
+    expect(sumB.exactD7Returned).toBe(true);
+    // Rolling metrics remain separately tracked without distorting exact flags
+    expect(sumB.d7Retained).toBe(true);
+
+    // Case C: Completed run on D0, then ONLY returns to play on D8 -> sets NEITHER exactD1Returned nor exactD7Returned!
+    let dateC = '2026-12-22';
+    const d8Only = new GameplayAnalytics({
+      persist: false,
+      todayFn: () => dateC,
+      nowFn: () => Date.parse(`${dateC}T10:00:00Z`),
+    });
+    d8Only.trackRunStart('endless', false, 'pulse');
+    d8Only.trackRunEnd({ mode: 'endless', score: 8, round: 1, failReason: 'missed' });
+    dateC = '2026-12-30'; // diff === 8
+    d8Only.trackRunStart('daily', false, 'pulse');
+    d8Only.trackRunEnd({ mode: 'daily', score: 11, round: 2, failReason: 'blocker' });
+    const sumC = d8Only.getSummary();
+    expect(sumC.exactD1Returned).toBe(false);
+    expect(sumC.exactD7Returned).toBe(false);
+    expect(sumC.daysSinceFirstCompletedRun).toBe(8);
+
+    // Case D: Persistence across reloads using isolated mock localStorage
+    const storeMap = new Map<string, string>();
+    const prevWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => storeMap.get(k) ?? null,
+          setItem: (k: string, v: string) => storeMap.set(k, v),
+          removeItem: (k: string) => storeMap.delete(k),
+        },
+      },
+    });
+    try {
+      let persistDate = '2026-12-22';
+      const s1 = new GameplayAnalytics({
+        persist: true,
+        todayFn: () => persistDate,
+        nowFn: () => Date.parse(`${persistDate}T10:00:00Z`),
+      });
+      s1.trackRunStart('endless', false, 'pulse');
+      s1.trackRunEnd({ mode: 'endless', score: 9, round: 1, failReason: 'missed' });
+
+      persistDate = '2026-12-23'; // exact D1 return-to-play
+      const s2 = new GameplayAnalytics({
+        persist: true,
+        todayFn: () => persistDate,
+        nowFn: () => Date.parse(`${persistDate}T10:00:00Z`),
+      });
+      s2.trackRunStart('endless', false, 'pulse');
+      s2.trackRunEnd({ mode: 'endless', score: 15, round: 2, failReason: 'too_early' });
+
+      // Reload later on D12 without playing -> exactD1Returned persists true, exactD7Returned stays false
+      persistDate = '2027-01-03';
+      const s3 = new GameplayAnalytics({
+        persist: true,
+        todayFn: () => persistDate,
+        nowFn: () => Date.parse(`${persistDate}T10:00:00Z`),
+      });
+      const sumPersisted = s3.getSummary();
+      expect(sumPersisted.firstCompletedRunDate).toBe('2026-12-22');
+      expect(sumPersisted.exactD1Returned).toBe(true);
+      expect(sumPersisted.exactD7Returned).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: prevWindow,
+      });
+    }
   });
 });
