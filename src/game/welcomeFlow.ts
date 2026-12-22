@@ -13,7 +13,7 @@
  */
 import type { CloudBackupManager } from './cloudSync';
 
-export const APP_VERSION_LABEL = 'Alpha 1.9.5';
+export const APP_VERSION_LABEL = 'Alpha 1.9.6';
 
 export interface WelcomeEligibilityInput {
   readonly cloudConfigured: boolean;

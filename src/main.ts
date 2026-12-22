@@ -70,6 +70,12 @@ import {
   renderSnapReplayFrame,
 } from './game/snapReplay';
 import {
+  buildConstellationSvg,
+  detectNewlyCompletedConstellations,
+  formatAtlasCelebration,
+  getStarAtlasProgress,
+} from './game/starAtlas';
+import {
   APP_VERSION_LABEL,
   runWelcomeGoogleSignIn,
   shouldShowFirstLaunchWelcome,
@@ -260,7 +266,9 @@ const runProgressStrip = mustGet<HTMLButtonElement>('run-progress-strip');
 const runXpBadge = mustGet<HTMLSpanElement>('run-xp-badge');
 const runNextUnlock = mustGet<HTMLSpanElement>('run-next-unlock');
 const runXpFill = mustGet<HTMLDivElement>('run-xp-fill');
+const runAtlasGoal = mustGet<HTMLDivElement>('run-atlas-goal');
 const runProgressChips = mustGet<HTMLDivElement>('run-progress-chips');
+const atlasCelebrationBanner = mustGet<HTMLDivElement>('atlas-celebration-banner');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
 
 const progressOverlay = mustGet<HTMLElement>('progress-overlay');
@@ -298,11 +306,20 @@ const welcomeStatusMsg = mustGet<HTMLParagraphElement>('welcome-status-msg');
 const welcomeGoogleBtn = mustGet<HTMLButtonElement>('welcome-google-btn');
 const welcomeGuestBtn = mustGet<HTMLButtonElement>('welcome-guest-btn');
 const progressTabMissions = mustGet<HTMLButtonElement>('progress-tab-missions');
+const progressTabAtlas = mustGet<HTMLButtonElement>('progress-tab-atlas');
 const progressTabRewards = mustGet<HTMLButtonElement>('progress-tab-rewards');
 const progressTabBadges = mustGet<HTMLButtonElement>('progress-tab-badges');
 const progressTabCloud = mustGet<HTMLButtonElement>('progress-tab-cloud');
 const progressToast = mustGet<HTMLParagraphElement>('progress-toast');
 const progressPanelMissions = mustGet<HTMLDivElement>('progress-panel-missions');
+const progressPanelAtlas = mustGet<HTMLDivElement>('progress-panel-atlas');
+const atlasCountPill = mustGet<HTMLSpanElement>('atlas-count-pill');
+const atlasNextBanner = mustGet<HTMLDivElement>('atlas-next-banner');
+const progressAtlasGrid = mustGet<HTMLDivElement>('progress-atlas-grid');
+const pilotAtlasShowcase = mustGet<HTMLButtonElement>('pilot-atlas-showcase');
+const pilotAtlasArt = mustGet<HTMLSpanElement>('pilot-atlas-art');
+const pilotAtlasTitle = mustGet<HTMLElement>('pilot-atlas-title');
+const pilotAtlasSub = mustGet<HTMLSpanElement>('pilot-atlas-sub');
 const progressPanelRewards = mustGet<HTMLDivElement>('progress-panel-rewards');
 const progressPanelBadges = mustGet<HTMLDivElement>('progress-panel-badges');
 const progressPanelCloud = mustGet<HTMLDivElement>('progress-panel-cloud');
@@ -419,7 +436,12 @@ let settingsToastTimeout: number | null = null;
 type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics' | 'progress' | 'settings';
 let activeModal: ActiveModal = 'none';
 let activeShopTab: 'orbs' | 'trails' | 'style' | 'music' = 'orbs';
-let activeProgressTab: 'missions' | 'rewards' | 'badges' | 'cloud' = 'missions';
+let activeProgressTab: 'missions' | 'atlas' | 'rewards' | 'badges' | 'cloud' = 'missions';
+let runAtlasBaselinePerfects = engine.stats.totalPerfects;
+let runAtlasNewlyCompletedNames: string[] = [];
+const runCelebratedConstellations = new Set<string>();
+let runCelebratedBest = false;
+let atlasCelebrationTimeout: number | null = null;
 let activeRecordsScope: 'local' | 'global' = 'local';
 let activeRecordsTab: 'endless' | 'revived' | 'daily' = 'endless';
 let activeGlobalBoard: 'classic' | 'daily' = 'classic';
@@ -1105,10 +1127,30 @@ function setActiveModal(modal: ActiveModal): void {
   }
 }
 
-function setProgressTab(tab: 'missions' | 'rewards' | 'badges' | 'cloud'): void {
+function showAtlasCelebration(title: string, accent: string): void {
+  atlasCelebrationBanner.textContent = title;
+  atlasCelebrationBanner.style.setProperty('--atlas-accent', accent);
+  atlasCelebrationBanner.classList.remove('hidden');
+  if (atlasCelebrationTimeout !== null) window.clearTimeout(atlasCelebrationTimeout);
+  atlasCelebrationTimeout = window.setTimeout(() => {
+    atlasCelebrationBanner.classList.add('hidden');
+  }, 3200);
+}
+
+function hideAtlasCelebration(): void {
+  if (atlasCelebrationTimeout !== null) {
+    window.clearTimeout(atlasCelebrationTimeout);
+    atlasCelebrationTimeout = null;
+  }
+  atlasCelebrationBanner.classList.add('hidden');
+}
+
+function setProgressTab(tab: 'missions' | 'atlas' | 'rewards' | 'badges' | 'cloud'): void {
   activeProgressTab = tab;
   progressTabMissions.classList.toggle('active', tab === 'missions');
   progressTabMissions.setAttribute('aria-selected', String(tab === 'missions'));
+  progressTabAtlas.classList.toggle('active', tab === 'atlas');
+  progressTabAtlas.setAttribute('aria-selected', String(tab === 'atlas'));
   progressTabRewards.classList.toggle('active', tab === 'rewards');
   progressTabRewards.setAttribute('aria-selected', String(tab === 'rewards'));
   progressTabBadges.classList.toggle('active', tab === 'badges');
@@ -1117,11 +1159,75 @@ function setProgressTab(tab: 'missions' | 'rewards' | 'badges' | 'cloud'): void 
   progressTabCloud.setAttribute('aria-selected', String(tab === 'cloud'));
 
   progressPanelMissions.classList.toggle('hidden', tab !== 'missions');
+  progressPanelAtlas.classList.toggle('hidden', tab !== 'atlas');
   progressPanelRewards.classList.toggle('hidden', tab !== 'rewards');
   progressPanelBadges.classList.toggle('hidden', tab !== 'badges');
   progressPanelCloud.classList.toggle('hidden', tab !== 'cloud');
   if (tab === 'cloud') {
     renderCloudPanel();
+  }
+}
+
+function renderStarAtlasSection(): void {
+  const atlas = getStarAtlasProgress(engine.stats.totalPerfects);
+  atlasCountPill.textContent = `${atlas.completedCount} / ${atlas.totalCount} LIT`;
+
+  // Earned constellation art showcase on Pilot Profile hero card
+  const showcaseStatus =
+    atlas.latestCompleted
+      ? atlas.items.find((it) => it.def.id === atlas.latestCompleted?.id) ?? atlas.items[0]
+      : atlas.nextTarget ?? atlas.items[0];
+  pilotAtlasArt.innerHTML = buildConstellationSvg(showcaseStatus, true);
+  if (atlas.latestCompleted) {
+    pilotAtlasTitle.textContent = `✦ ${atlas.latestCompleted.name.toUpperCase()} • ${atlas.completedCount}/${atlas.totalCount}`;
+    pilotAtlasSub.textContent = atlas.allCompleted
+      ? `All 8 constellations complete (${atlas.totalPerfects} lifetime Perfects)`
+      : `Next: ${atlas.nextTarget!.def.name} (${atlas.remainingForNext} ${
+          atlas.remainingForNext === 1 ? 'Perfect' : 'Perfects'
+        } left)`;
+  } else {
+    pilotAtlasTitle.textContent = `STAR ATLAS • 0/${atlas.totalCount}`;
+    pilotAtlasSub.textContent = `Next: ${atlas.nextTarget!.def.name} (${atlas.remainingForNext} ${
+      atlas.remainingForNext === 1 ? 'Perfect' : 'Perfects'
+    } left)`;
+  }
+
+  atlasNextBanner.textContent = atlas.allCompleted
+    ? `★ ALL ${atlas.totalCount} CONSTELLATIONS COMPLETE • ${atlas.totalPerfects} LIFETIME PERFECTS`
+    : `NEXT TARGET: ${atlas.nextTarget!.def.name.toUpperCase()} • ${atlas.remainingForNext} ${
+        atlas.remainingForNext === 1 ? 'PERFECT' : 'PERFECTS'
+      } LEFT (${atlas.totalPerfects}/${atlas.nextTarget!.def.targetTotal})`;
+
+  progressAtlasGrid.innerHTML = '';
+  for (const item of atlas.items) {
+    const card = document.createElement('div');
+    card.className = `atlas-card${item.completed ? ' completed' : item.active ? ' active' : ' locked'}`;
+    card.style.setProperty('--atlas-accent', item.def.accent);
+
+    const artBox = document.createElement('div');
+    artBox.className = 'atlas-art-box';
+    artBox.innerHTML = buildConstellationSvg(item, false);
+
+    const head = document.createElement('div');
+    head.className = 'atlas-card-head';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'atlas-card-name';
+    nameEl.textContent = item.def.name.toUpperCase();
+    const statusEl = document.createElement('span');
+    statusEl.className = 'atlas-card-status';
+    statusEl.textContent = item.completed
+      ? '✓ LIT'
+      : `${Math.min(atlas.totalPerfects, item.def.targetTotal)}/${item.def.targetTotal}`;
+    head.append(nameEl, statusEl);
+
+    const sub = document.createElement('span');
+    sub.className = 'atlas-card-sub';
+    sub.textContent = item.completed
+      ? item.def.subtitle
+      : `${item.remainingToComplete} ${item.remainingToComplete === 1 ? 'Perfect' : 'Perfects'} left`;
+
+    card.append(artBox, head, sub);
+    progressAtlasGrid.appendChild(card);
   }
 }
 
@@ -1177,6 +1283,7 @@ function renderProgressModal(): void {
   pilotProfileIdEl.textContent = '';
   setProgressTab(activeProgressTab);
   renderCloudPanel();
+  renderStarAtlasSection();
 
   // 1. Today's 3 Daily Missions
   missionsDateLabel.textContent = engine.stats.dailyMissions.date;
@@ -2726,7 +2833,56 @@ function syncUI(snap: GameSnapshot): void {
     runNextUnlock.textContent = `NEXT: ${nextUnlock.label} (${nextUnlock.detail})`;
     runXpFill.style.width = `${Math.round(lvlInfo.ratio * 100)}%`;
 
+    // Alpha 1.9.6: Compact Star Atlas goal in existing results strip (visible even on low/0 scores)
+    const atlasSummary = getStarAtlasProgress(engine.stats.totalPerfects);
+    if (!isSecondChanceActive()) {
+      const newlyLitNow = detectNewlyCompletedConstellations(
+        runAtlasBaselinePerfects,
+        engine.stats.totalPerfects
+      ).filter((c) => !runCelebratedConstellations.has(c.id));
+      if (newlyLitNow.length > 0) {
+        for (const c of newlyLitNow) {
+          runCelebratedConstellations.add(c.id);
+          runAtlasNewlyCompletedNames.push(c.name);
+        }
+        runAtlasBaselinePerfects = engine.stats.totalPerfects;
+      }
+
+      const isMeaningfulNewBest =
+        !runCelebratedBest &&
+        snap.isNewBest &&
+        snap.score > 0 &&
+        snap.revivesUsed === 0 &&
+        snap.mode !== 'challenge';
+      const celebration = formatAtlasCelebration({
+        newlyCompleted: newlyLitNow,
+        isMeaningfulNewBest,
+        score: snap.score,
+        previousBest: engine.runStartBestScore,
+        mode: snap.mode,
+      });
+      if (celebration) {
+        if (celebration.kind === 'best') runCelebratedBest = true;
+        showAtlasCelebration(celebration.title, celebration.accent);
+      }
+    }
+
+    if (runAtlasNewlyCompletedNames.length > 0) {
+      const latestName = runAtlasNewlyCompletedNames[runAtlasNewlyCompletedNames.length - 1];
+      runAtlasGoal.textContent = atlasSummary.allCompleted
+        ? `✦ STAR ATLAS COMPLETE! (${atlasSummary.completedCount}/${atlasSummary.totalCount})`
+        : `✦ LIT ${latestName.toUpperCase()}! • NEXT: ${atlasSummary.nextTarget!.def.name.toUpperCase()} (${atlasSummary.remainingForNext} LEFT)`;
+    } else {
+      runAtlasGoal.textContent = atlasSummary.compactResultsLabel;
+    }
+
     runProgressChips.innerHTML = '';
+    for (const constName of runAtlasNewlyCompletedNames) {
+      const chip = document.createElement('span');
+      chip.className = 'progress-chip gold';
+      chip.textContent = `✦ ${constName}`;
+      runProgressChips.appendChild(chip);
+    }
     if (prog) {
       for (const title of prog.completedMissionTitles) {
         const chip = document.createElement('span');
@@ -2853,6 +3009,11 @@ engine.onEvent((event) => {
         trackedRunEndThisRun = false;
         // Clear any stale Snap Replay buffer/clip on brand-new run start (NOT on revive!)
         closeSnapReplayModal();
+        hideAtlasCelebration();
+        runAtlasBaselinePerfects = engine.stats.totalPerfects;
+        runAtlasNewlyCompletedNames = [];
+        runCelebratedConstellations.clear();
+        runCelebratedBest = false;
         snapReplayRecorder.clear();
         snapReplayRecorder.sample(engine, true);
         const fromRetry = runStartedFromRetry;
@@ -2868,6 +3029,11 @@ engine.onEvent((event) => {
       trackedCurrentRun = false;
       trackedRunEndThisRun = false;
       closeSnapReplayModal();
+      hideAtlasCelebration();
+      runAtlasBaselinePerfects = engine.stats.totalPerfects;
+      runAtlasNewlyCompletedNames = [];
+      runCelebratedConstellations.clear();
+      runCelebratedBest = false;
       snapReplayRecorder.clear();
     }
   }
@@ -3056,8 +3222,19 @@ runProgressStrip.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.unlock();
   const prog = engine.lastRunProgression;
-  activeProgressTab = prog && prog.newlyUnlockedAuras.length > 0 ? 'rewards' : 'missions';
+  activeProgressTab =
+    runAtlasNewlyCompletedNames.length > 0
+      ? 'atlas'
+      : prog && prog.newlyUnlockedAuras.length > 0
+        ? 'rewards'
+        : 'missions';
   setActiveModal('progress');
+});
+
+pilotAtlasShowcase.addEventListener('pointerdown', (e) => e.stopPropagation());
+pilotAtlasShowcase.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setProgressTab('atlas');
 });
 
 progressCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -3077,6 +3254,10 @@ progressOverlay.addEventListener('click', (e) => {
 progressTabMissions.addEventListener('click', (e) => {
   e.stopPropagation();
   setProgressTab('missions');
+});
+progressTabAtlas.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setProgressTab('atlas');
 });
 progressTabRewards.addEventListener('click', (e) => {
   e.stopPropagation();

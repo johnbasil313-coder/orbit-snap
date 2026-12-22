@@ -3614,3 +3614,237 @@ body {
     font-size: 10.5px;
   }
 }
+
+/* =========================================================
+   Alpha 1.9.6: Star Atlas Constellations & Non-Blocking Celebration
+   ========================================================= */
+@keyframes atlasPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.atlas-celebration-banner {
+  pointer-events: none;
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  max-width: min(330px, calc(100vw - 24px));
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(10, 16, 42, 0.94);
+  border: 1.5px solid var(--atlas-accent, #38f2ff);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 22px rgba(56, 242, 255, 0.28);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: atlasPopIn 0.24s ease-out;
+}
+
+.run-atlas-goal {
+  margin-top: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #9beeff;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-tabs-5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.progress-tabs-5 .modal-tab {
+  padding: 7px 2px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.pilot-atlas-showcase {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 242, 255, 0.34);
+  background: rgba(6, 11, 30, 0.72);
+  color: #eef6ff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pilot-atlas-art {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 36px;
+  border-radius: 8px;
+  background: rgba(16, 24, 58, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.pilot-atlas-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pilot-atlas-meta strong {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pilot-atlas-meta span {
+  font-size: 10px;
+  color: #a8c7ec;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.atlas-count-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 242, 255, 0.14);
+  border: 1px solid rgba(56, 242, 255, 0.42);
+  color: var(--cyan);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.atlas-next-banner {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: rgba(56, 242, 255, 0.1);
+  border: 1px solid rgba(56, 242, 255, 0.35);
+  color: #dff9ff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.atlas-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.atlas-card {
+  background: rgba(8, 13, 34, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 14px;
+  padding: 8px 8px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.atlas-card.active {
+  border-color: rgba(56, 242, 255, 0.55);
+  box-shadow: 0 0 16px rgba(56, 242, 255, 0.14);
+}
+
+.atlas-card.completed {
+  border-color: var(--atlas-accent, rgba(255, 79, 216, 0.65));
+  background: linear-gradient(160deg, rgba(16, 24, 58, 0.92), rgba(9, 14, 38, 0.96));
+}
+
+.atlas-card.locked {
+  opacity: 0.66;
+}
+
+.atlas-art-box {
+  width: 100%;
+  aspect-ratio: 100 / 64;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 45%, rgba(28, 38, 84, 0.55), rgba(4, 7, 20, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.atlas-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.atlas-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.atlas-card-name {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.atlas-card-status {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.atlas-card.completed .atlas-card-status {
+  color: var(--gold);
+}
+
+.atlas-card-sub {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-celebration-banner {
+    animation: none !important;
+    transition: none !important;
+  }
+}

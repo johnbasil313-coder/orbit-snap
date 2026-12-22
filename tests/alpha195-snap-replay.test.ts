@@ -55,7 +55,7 @@ function stepWithSampler(
 
 describe('Alpha 1.9.5 — Snap Replay: State Isolation, Bounded Sampling, Authentic Peaks & Discontinuities', () => {
   it('maintains 100% strict state isolation — recording and playback never alter gameplay, physics, RNG, scoring, or saves', () => {
-    expect(APP_VERSION_LABEL).toBe('Alpha 1.9.5');
+    expect(APP_VERSION_LABEL).toMatch(/^Alpha 1\.9\./);
 
     const enginePlain = new OrbitSnapEngine({
       persist: false,
