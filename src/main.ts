@@ -3,6 +3,7 @@ import { SimulatedRewardedAdController, type SimulatedAdPlacement } from './game
 import {
   NativeRewardedFlow,
   describeNativeAdFailure,
+  formatAdCopyForBeta,
   formatAppVersionLabel,
   getNativeAdsPlugin,
   isNativeAdMobBetaBuild,
@@ -1573,7 +1574,7 @@ function renderActiveOrbSummary(): void {
       ? 'Fair Play: neutral physics in Challenge'
       : engine.mode === 'daily'
         ? 'Fair Play: neutral physics in Daily'
-        : skin.perkDesc;
+        : formatAdCopyForBeta(skin.perkDesc, nativeAdsBeta);
 }
 
 function renderShopModal(): void {
@@ -1739,7 +1740,7 @@ function renderShopModal(): void {
           e.stopPropagation();
           previewOrbId = skin.id;
           updateShopPreviewHeader();
-          showShopToast(`Unlock: ${skin.unlockHint} (${skin.getProgressText(engine.stats)})`, true);
+          showShopToast(`Unlock: ${formatAdCopyForBeta(skin.unlockHint, nativeAdsBeta)} (${skin.getProgressText(engine.stats)})`, true);
         });
         actions.appendChild(lockBtn);
       }
@@ -1777,12 +1778,13 @@ function renderShopModal(): void {
 
     const descSub = document.createElement('div');
     descSub.className = 'orb-card-sub';
-    descSub.textContent = skin.abilityBullets.join(' • ');
+    descSub.textContent = formatAdCopyForBeta(skin.abilityBullets.join(' • '), nativeAdsBeta);
 
     const unlockRow = document.createElement('div');
     unlockRow.className = 'orb-unlock-row';
     const reqSpan = document.createElement('span');
-    reqSpan.textContent = unlocked ? `✓ ${skin.unlockHint}` : `🔒 ${skin.unlockHint}`;
+    const formattedHint = formatAdCopyForBeta(skin.unlockHint, nativeAdsBeta);
+    reqSpan.textContent = unlocked ? `✓ ${formattedHint}` : `🔒 ${formattedHint}`;
     const progSpan = document.createElement('span');
     progSpan.textContent = skin.getProgressText(engine.stats);
     unlockRow.append(reqSpan, progSpan);
@@ -1827,9 +1829,10 @@ function renderShopModal(): void {
     nameEl.textContent = `${trail.name}${trail.seasonalTag ? ` • ${trail.seasonalTag}` : ''}`;
     const descEl = document.createElement('span');
     descEl.className = 'shop-item-desc';
+    const formattedTrailDesc = formatAdCopyForBeta(trail.desc, nativeAdsBeta);
     descEl.textContent = activeTrial
-      ? `${trail.desc} • Trial: ${activeTrial.runsRemaining} run${activeTrial.runsRemaining === 1 ? '' : 's'} left`
-      : trail.desc;
+      ? `${formattedTrailDesc} • Trial: ${activeTrial.runsRemaining} run${activeTrial.runsRemaining === 1 ? '' : 's'} left`
+      : formattedTrailDesc;
     text.append(nameEl, descEl);
     info.append(swatch, text);
 

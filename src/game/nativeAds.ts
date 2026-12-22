@@ -323,3 +323,16 @@ export function formatAppVersionLabel(baseVersionLabel: string, isNativeBeta: bo
     ? 'Orbit Snap • Beta 2.0 • Google TEST Ads'
     : `Orbit Snap • ${baseVersionLabel}`;
 }
+
+/**
+ * Rewrites static cosmetic "simulated / sim ad" copy ONLY when running in the native `adsBeta`
+ * build so users never see stale simulated-ad wording in Beta 2.0 while frozen `cosmetics.ts` stays untouched.
+ */
+export function formatAdCopyForBeta(text: string, isNativeBeta: boolean): string {
+  if (!isNativeBeta) return text;
+  return text
+    .replace(/simulated rewarded ads/gi, 'Google test ads')
+    .replace(/simulated rewarded ad/gi, 'Google test ad')
+    .replace(/\bsim ads\b/gi, 'Google test ads')
+    .replace(/\bsim ad\b/gi, 'Google test ad');
+}

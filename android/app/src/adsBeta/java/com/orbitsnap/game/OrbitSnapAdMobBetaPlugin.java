@@ -183,10 +183,15 @@ public class OrbitSnapAdMobBetaPlugin extends Plugin {
 
                     @Override
                     public void onAdFailedToLoad(@NonNull LoadAdError error) {
+                        Log.w(TAG, "RewardedAd failed to load: " + error.toString());
                         mainHandler.post(() -> {
                             if (session.finished) return;
+                            String detail = error.getMessage();
+                            if (error.getCause() != null) {
+                                detail = detail + " (cause: " + error.getCause().getMessage() + ", code=" + error.getCause().getCode() + ")";
+                            }
                             finish(session, "failed", classifyLoadError(error.getCode()),
-                                    error.getCode(), error.getMessage());
+                                    error.getCode(), detail);
                         });
                     }
                 });

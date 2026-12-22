@@ -7,6 +7,7 @@ import {
   ADMOB_TEST_REWARDED_UNIT_ID,
   NativeRewardedFlow,
   describeNativeAdFailure,
+  formatAdCopyForBeta,
   formatAppVersionLabel,
   isNativeAdMobBetaBuild,
   isSafeTestStatus,
@@ -316,6 +317,15 @@ describe('Beta 2.0 — Native Google TEST rewarded ad flow (logic with fake nati
       'Orbit Snap • Beta 2.0 • Google TEST Ads'
     );
     expect(formatAppVersionLabel('Alpha 1.9.7', false)).toBe('Orbit Snap • Alpha 1.9.7');
+    expect(formatAdCopyForBeta('3 simulated rewarded ads to keep forever', true)).toBe(
+      '3 Google test ads to keep forever'
+    );
+    expect(formatAdCopyForBeta('Ethereal spectral afterimage rings (2 sim ads)', true)).toBe(
+      'Ethereal spectral afterimage rings (2 Google test ads)'
+    );
+    expect(formatAdCopyForBeta('3 simulated rewarded ads to keep forever', false)).toBe(
+      '3 simulated rewarded ads to keep forever'
+    );
   });
 });
 
