@@ -4061,11 +4061,144 @@ body {
   }
 }
 
-/* Landscape Tablets & Wide Landscape Viewports */
-@media (orientation: landscape) and (min-width: 760px) and (max-height: 820px) {
+/* Compact Phone Game Over & Banner Polish (320x568 with simultaneous PB + Level-Up + chips) */
+@media (max-height: 620px) {
+  .gameover-overlay {
+    padding: max(46px, env(safe-area-inset-top) + 42px) 10px
+      max(10px, env(safe-area-inset-bottom) + 8px);
+  }
+  .atlas-celebration-banner {
+    top: max(46px, env(safe-area-inset-top) + 42px);
+    padding: 5px 10px;
+    font-size: 9.5px;
+    max-width: calc(100vw - 24px);
+  }
+  .gameover-card {
+    padding: 9px 11px 9px;
+    max-height: calc(100dvh - 56px);
+    border-radius: 20px;
+  }
+  .fail-reason {
+    font-size: 9.5px;
+  }
+  .fail-tip {
+    margin-top: 2px;
+    font-size: 9.5px;
+  }
+  .score-hero {
+    margin: 2px 0 5px;
+  }
+  .score-label {
+    font-size: 9px;
+  }
+  .final-score {
+    font-size: 34px;
+    line-height: 1;
+  }
+  .hero-badges {
+    margin-top: 3px;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .new-best-tag,
+  .rank-badge,
+  .classic-saved-tag {
+    padding: 2px 7px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+  .medal-row {
+    margin-bottom: 5px;
+    padding: 3px 9px;
+  }
+  .stats-grid {
+    margin-bottom: 5px;
+    gap: 6px;
+  }
+  .stat-box {
+    padding: 5px 4px;
+    border-radius: 11px;
+  }
+  .stat-label {
+    font-size: 8.5px;
+  }
+  .stat-value {
+    font-size: 16px;
+  }
+  .stat-sub {
+    font-size: 9px;
+  }
+  .shot-strip-wrap {
+    margin-bottom: 5px;
+    padding: 4px 8px;
+    border-radius: 11px;
+  }
+  .shot-strip-header {
+    margin-bottom: 2px;
+  }
+  .shot-strip {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .run-progress-strip {
+    margin-bottom: 6px;
+    padding: 5px 8px 6px;
+    gap: 3px;
+    border-radius: 11px;
+  }
+  .run-xp-badge {
+    font-size: 9.5px;
+  }
+  .run-next-unlock {
+    font-size: 9px;
+  }
+  .run-atlas-goal {
+    margin-top: 2px;
+    font-size: 9px;
+  }
+  .run-progress-chips {
+    gap: 3px;
+    margin-top: 2px;
+    max-height: 40px;
+    overflow-y: auto;
+  }
+  .progress-chip {
+    padding: 1.5px 6px;
+    font-size: 8.5px;
+  }
+  .gameover-card .card-actions {
+    gap: 5px;
+  }
+  .gameover-card .double-shards-btn {
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+  .gameover-card .primary-btn {
+    padding: 10px 14px;
+    font-size: 13px;
+    border-radius: 13px;
+  }
+  .gameover-card .challenge-cta-btn,
+  .gameover-card .replay-cta-btn,
+  .gameover-card .secondary-btn {
+    padding: 8px 8px;
+    font-size: 10.5px;
+  }
+  .gameover-card .ghost-link-btn {
+    padding: 5px 10px;
+    font-size: 10px;
+  }
+}
+
+/* Landscape Tablets & Wide Landscape Viewports (1024x768, 1280x800, etc.) */
+@media (orientation: landscape) and (min-width: 760px) and (max-height: 860px) {
   .overlay {
     padding: max(46px, env(safe-area-inset-top) + 34px) 24px
       max(14px, env(safe-area-inset-bottom) + 10px);
+  }
+  .shop-overlay {
+    padding: max(20px, env(safe-area-inset-top) + 12px) 24px
+      max(20px, env(safe-area-inset-bottom) + 12px);
   }
   .second-chance-card,
   .gameover-card,
@@ -4074,11 +4207,11 @@ body {
   .sim-ad-modal {
     width: min(490px, 80vw);
     max-width: 490px;
-    max-height: calc(100dvh - 28px);
+    max-height: calc(100dvh - 64px);
   }
   .shop-modal {
     width: min(660px, 86vw);
-    max-height: calc(100dvh - 28px);
+    max-height: min(calc(100dvh - 48px), 712px);
   }
   .highlight-preview-img {
     max-height: 44dvh;

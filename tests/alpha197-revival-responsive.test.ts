@@ -348,9 +348,11 @@ describe('Orbit Snap Alpha 1.9.7 — Voluntary Revival Dialog & Responsive Layou
     expect(mainSrc).toContain('buildRevivalDialogModel');
     expect(mainSrc).toContain('secondChanceGuardUntil = performance.now() + 300');
 
-    // Tablet portrait/landscape, short landscape phone, and narrow 320px responsive breakpoints present
+    // Tablet portrait/landscape, compact phone Game Over, short landscape phone, and narrow 320px responsive breakpoints present
     expect(css).toContain('@media (min-width: 680px) and (min-height: 540px)');
-    expect(css).toContain('@media (orientation: landscape) and (min-width: 760px) and (max-height: 820px)');
+    expect(css).toContain('@media (max-height: 620px)');
+    expect(css).toContain('@media (orientation: landscape) and (min-width: 760px) and (max-height: 860px)');
+    expect(css).toContain('max-height: min(calc(100dvh - 48px), 712px)');
     expect(css).toContain('@media (orientation: landscape) and (max-height: 520px)');
     expect(css).toContain('@media (max-width: 350px)');
     expect(css).toContain('max-height: calc(100dvh - 24px)');
