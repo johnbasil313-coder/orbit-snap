@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { OrbitSnapEngine } from '../src/game/engine';
 import { computePerfectLaunchAngle } from '../src/game/math';
@@ -243,5 +245,23 @@ describe('Alpha 1.9.6 — Star Atlas Constellations: Boundaries, Real Runs, Relo
     expect(svgCompleted).toContain('stroke="#38f2ff"');
     expect(svgActive).toContain('<line');
     expect(svgCompact).toContain('atlas-svg compact');
+  });
+
+  it('allows long results XP and next-unlock header labels to wrap within the card', () => {
+    const styles = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    const stripBlock = styles.match(/\.run-progress-strip\s*\{[^}]+\}/)?.[0] ?? '';
+    const topBlock = styles.match(/\.run-progress-top\s*\{[^}]+\}/)?.[0] ?? '';
+    const xpBlock = styles.match(/\.run-xp-badge\s*\{[^}]+\}/)?.[0] ?? '';
+    const nextBlock = styles.match(/\.run-next-unlock\s*\{[^}]+\}/)?.[0] ?? '';
+
+    expect(stripBlock).toContain('max-width: 100%');
+    expect(stripBlock).toContain('min-width: 0');
+    expect(topBlock).toContain('flex-wrap: wrap');
+    expect(topBlock).toContain('width: 100%');
+    expect(topBlock).toContain('min-width: 0');
+    expect(xpBlock).not.toContain('white-space: nowrap');
+    expect(xpBlock).toContain('overflow-wrap: anywhere');
+    expect(nextBlock).not.toContain('white-space: nowrap');
+    expect(nextBlock).toContain('overflow-wrap: anywhere');
   });
 });

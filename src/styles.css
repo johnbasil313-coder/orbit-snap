@@ -1741,6 +1741,9 @@ body {
 
 .run-progress-strip {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   margin-bottom: 10px;
   padding: 8px 11px 9px;
   border-radius: 13px;
@@ -1761,10 +1764,13 @@ body {
 }
 
 .run-progress-top {
+  width: 100%;
+  min-width: 0;
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
 }
 
 .run-xp-badge {
@@ -1772,7 +1778,10 @@ body {
   font-weight: 900;
   letter-spacing: 0.08em;
   color: var(--cyan);
-  white-space: nowrap;
+  line-height: 1.25;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .run-progress-strip.leveled .run-xp-badge {
@@ -1780,13 +1789,14 @@ body {
 }
 
 .run-next-unlock {
-  font-size: 10px;
+  font-size: 9.8px;
   font-weight: 700;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: right;
+  line-height: 1.25;
+  max-width: 100%;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .run-progress-chips {
@@ -3654,6 +3664,9 @@ body {
 }
 
 .run-atlas-goal {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin-top: 4px;
   font-size: 9.5px;
   font-weight: 800;
