@@ -498,6 +498,11 @@ export interface PersistentStats {
   lastSyncedUid: string | null;
   /** Alpha 1.9 explicit opt-in for Global Top 10 sharing (STRICTLY private/false by default) */
   leaderboardOptIn: boolean;
+  /** Alpha 1.9.2 first-launch welcome completion (local device choice only; never pretends signed in on restart) */
+  welcomeChoiceCompleted: boolean;
+  welcomeChoice: 'guest' | 'google' | null;
+  /** Alpha 1.9.2 independent persistent Haptics toggle in Settings */
+  hapticsEnabled: boolean;
   /** Alpha 1.2 persistent XP earned from successful play, missions & achievements */
   xp: number;
   /** Alpha 1.2 strictly visual orb aura unlocked by XP level */
@@ -534,6 +539,8 @@ export interface GameSnapshot {
   profileId: string;
   countryCode: string;
   leaderboardOptIn: boolean;
+  welcomeChoiceCompleted: boolean;
+  hapticsEnabled: boolean;
   saveRevision: number;
   xp: number;
   level: number;

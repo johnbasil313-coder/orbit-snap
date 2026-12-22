@@ -832,11 +832,15 @@ export class CloudBackupManager {
       writeRollbackSnapshot(priorLocal);
 
       try {
-        // Strict replacement (NEVER merges or adds shards/XP/currencies!)
+        // Strict replacement (NEVER merges or adds shards/XP/currencies!),
+        // rolled cleanly to today's calendar date while preserving this device's local UX choices.
         const restoredPayload = sanitizeStats(recheck.envelope.payload, true);
         restoredPayload.saveRevision = Math.max(1, recheck.envelope.revision);
         restoredPayload.lastSavedAt = recheck.envelope.updatedAt;
         restoredPayload.lastSyncedUid = user.uid;
+        restoredPayload.welcomeChoiceCompleted = priorLocal.welcomeChoiceCompleted;
+        restoredPayload.welcomeChoice = priorLocal.welcomeChoice;
+        restoredPayload.hapticsEnabled = priorLocal.hapticsEnabled;
         this.callbacks.replaceLocalStats(restoredPayload);
         clearRollbackSnapshot();
 

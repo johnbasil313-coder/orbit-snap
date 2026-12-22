@@ -45,8 +45,17 @@ export interface SaveConflictReport {
 
 /** Deterministic FNV-1a 64-bit-split hex checksum over canonical JSON payload (zero external crypto deps) */
 export function computeStatsChecksum(stats: PersistentStats): string {
-  // Exclude volatile/sync metadata (`lastSavedAt`, `saveRevision`, `lastSyncedUid`) so identical game states hash identically
-  const { lastSavedAt: _ts, saveRevision: _rev, lastSyncedUid: _uid, ...core } = stats;
+  // Exclude volatile/sync & device-local UX metadata so Alpha 1.9.1 backups hash identically
+  // and restoring never loses local device settings (welcome choice, haptics).
+  const {
+    lastSavedAt: _ts,
+    saveRevision: _rev,
+    lastSyncedUid: _uid,
+    welcomeChoiceCompleted: _wDone,
+    welcomeChoice: _wChoice,
+    hapticsEnabled: _haptics,
+    ...core
+  } = stats;
   const canonical = stableStringify(core);
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
@@ -75,7 +84,11 @@ export function buildCloudEnvelope(
 ): CloudSaveEnvelopeV1 {
   const uid = ownerUid.trim();
   if (!uid) throw new Error('Authenticated ownerUid is required to build a cloud snapshot');
-  const cleanPayload = sanitizeStats(stats, true);
+  const payloadDate =
+    typeof stats.dailyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(stats.dailyDate)
+      ? stats.dailyDate
+      : undefined;
+  const cleanPayload = sanitizeStats(stats, true, payloadDate);
   cleanPayload.lastSavedAt = cleanPayload.lastSavedAt ?? nowIso;
   const revision = Math.max(1, cleanPayload.saveRevision || 1);
   cleanPayload.saveRevision = revision;
@@ -126,8 +139,14 @@ export function validateCloudEnvelope(
     return { ok: false, reason: 'Cloud snapshot payload missing' };
   }
 
-  // Sanitize payload through the exact strict validator and verify checksum integrity
-  const sanitized = sanitizeStats(obj.payload, true);
+  // Sanitize payload anchored to its own dailyDate so prior-day backups are NOT mutated
+  // by today's calendar rollover before verifying checksum integrity (tampering still fails strictly).
+  const rawDailyDate =
+    typeof (obj.payload as Partial<PersistentStats>).dailyDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test((obj.payload as Partial<PersistentStats>).dailyDate as string)
+      ? ((obj.payload as Partial<PersistentStats>).dailyDate as string)
+      : undefined;
+  const sanitized = sanitizeStats(obj.payload, true, rawDailyDate);
   const recomputed = computeStatsChecksum(sanitized);
   if (recomputed !== obj.checksum) {
     return { ok: false, reason: 'Cloud snapshot failed integrity checksum verification' };
@@ -209,7 +228,10 @@ export function detectSaveConflict(
 
   const cloudSummary = summarizeCloudEnvelope(cloudEnvelope);
   const localHash = computeStatsChecksum(localStats);
-  if (localHash === cloudEnvelope.checksum) {
+  const cloudNormalizedHash = computeStatsChecksum(
+    sanitizeStats(cloudEnvelope.payload, true, localStats.dailyDate)
+  );
+  if (localHash === cloudEnvelope.checksum || localHash === cloudNormalizedHash) {
     return {
       kind: 'in_sync',
       requiresExplicitChoice: false,

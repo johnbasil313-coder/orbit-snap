@@ -102,6 +102,9 @@ export function makeDefaultStats(today = getTodayDateString()): PersistentStats 
     lastSavedAt: null,
     lastSyncedUid: null,
     leaderboardOptIn: false,
+    welcomeChoiceCompleted: false,
+    welcomeChoice: null,
+    hapticsEnabled: true,
     xp: 0,
     selectedAura: 'none',
     unlockedAchievements: [],
@@ -521,6 +524,13 @@ export function sanitizeStats(
         ? parsed.lastSyncedUid.trim()
         : null,
     leaderboardOptIn: typeof parsed.leaderboardOptIn === 'boolean' ? parsed.leaderboardOptIn : false,
+    welcomeChoiceCompleted:
+      typeof parsed.welcomeChoiceCompleted === 'boolean' ? parsed.welcomeChoiceCompleted : false,
+    welcomeChoice:
+      parsed.welcomeChoice === 'guest' || parsed.welcomeChoice === 'google'
+        ? parsed.welcomeChoice
+        : null,
+    hapticsEnabled: typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
     xp,
     selectedAura,
     unlockedAchievements,

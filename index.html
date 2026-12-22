@@ -104,55 +104,15 @@
             </button>
 
             <button
-              id="music-btn"
+              id="settings-btn"
               class="icon-btn"
               type="button"
-              aria-label="Toggle music"
-              title="Toggle music"
+              aria-label="Settings"
+              title="Settings"
             >
-              <svg id="icon-music-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M9 18V5l12-2v13" stroke-linecap="round" stroke-linejoin="round" />
-                <circle cx="6" cy="18" r="3" />
-                <circle cx="18" cy="16" r="3" />
-              </svg>
-              <svg
-                id="icon-music-off"
-                class="hidden"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path d="M9 18V5l12-2v13" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" />
-                <circle cx="6" cy="18" r="3" opacity="0.45" />
-                <circle cx="18" cy="16" r="3" opacity="0.45" />
-                <line x1="3" y1="3" x2="21" y2="21" stroke-linecap="round" />
-              </svg>
-            </button>
-
-            <button
-              id="mute-btn"
-              class="icon-btn"
-              type="button"
-              aria-label="Toggle sound"
-              title="Toggle sound"
-            >
-              <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M11 5L6 9H2v6h4l5 4V5z" stroke-linejoin="round" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke-linecap="round" />
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke-linecap="round" />
-              </svg>
-              <svg
-                id="icon-sound-off"
-                class="hidden"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path d="M11 5L6 9H2v6h4l5 4V5z" stroke-linejoin="round" />
-                <line x1="23" y1="9" x2="17" y2="15" stroke-linecap="round" />
-                <line x1="17" y1="9" x2="23" y2="15" stroke-linecap="round" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
             </button>
           </div>
@@ -203,6 +163,7 @@
               <div class="progress-summary-left">
                 <span id="home-level-badge" class="level-chip">LVL 1</span>
                 <span id="home-pilot-label" class="pilot-label">CADET</span>
+                <span id="home-account-state" class="account-state-chip">GUEST</span>
               </div>
               <span id="home-next-unlock" class="next-unlock-text">NEXT: STARDUST RING</span>
             </div>
@@ -788,9 +749,7 @@
                 class="country-select"
                 aria-label="Optional country"
               ></select>
-              <span id="pilot-profile-id" class="profile-id-chip" title="Stable local guest profile ID">
-                ID: osp_--------
-              </span>
+              <span id="pilot-profile-id" class="profile-id-chip hidden" aria-hidden="true"></span>
             </div>
             <p class="nickname-note">Instant offline guest &bull; Saved locally &bull; Never sent to analytics</p>
           </div>
@@ -928,19 +887,185 @@
             <div id="sim-ad-progress-fill" class="sim-ad-progress-fill" style="width: 0%"></div>
           </div>
           <p id="sim-ad-status" class="sim-ad-status">Simulating ad... 1.5s</p>
-          <div class="sim-ad-actions">
-            <button id="sim-ad-claim-btn" class="primary-btn compact-primary" type="button" disabled>
-              WAIT FOR REWARD...
+            <div class="sim-ad-actions">
+              <button id="sim-ad-claim-btn" class="primary-btn compact-primary" type="button" disabled>
+                WAIT FOR REWARD...
+              </button>
+              <div class="secondary-row">
+                <button id="sim-ad-cancel-btn" class="secondary-btn compact-btn" type="button">
+                  CANCEL (0 REWARD)
+                </button>
+                <button id="sim-ad-fail-btn" class="secondary-btn compact-btn danger-btn" type="button">
+                  SIMULATE FAIL
+                </button>
+              </div>
+            </div>
+        </div>
+      </section>
+
+      <!-- Polished Settings Modal (Audio, Haptics, Profile, Cloud Account & Version) -->
+      <section
+        id="settings-overlay"
+        class="overlay shop-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+      >
+        <div class="shop-modal settings-modal">
+          <div class="shop-header">
+            <div class="shop-title-wrap">
+              <h2 class="shop-title">SETTINGS</h2>
+            </div>
+            <button id="settings-close-btn" class="icon-btn shop-close-btn" type="button" aria-label="Close settings">
+              ✕
             </button>
-            <div class="secondary-row">
-              <button id="sim-ad-cancel-btn" class="secondary-btn compact-btn" type="button">
-                CANCEL (0 REWARD)
-              </button>
-              <button id="sim-ad-fail-btn" class="secondary-btn compact-btn danger-btn" type="button">
-                SIMULATE FAIL
-              </button>
+          </div>
+
+          <p id="settings-toast" class="shop-toast hidden"></p>
+
+          <div class="shop-scroll settings-scroll">
+            <div class="settings-section">
+              <h3 class="shop-section-title">AUDIO &amp; HAPTICS</h3>
+              <div class="settings-toggle-row">
+                <span class="settings-label">Sound Effects</span>
+                <button id="settings-sound-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
+                  ON
+                </button>
+              </div>
+              <div class="settings-toggle-row">
+                <span class="settings-label">Background Music</span>
+                <button id="settings-music-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
+                  ON
+                </button>
+              </div>
+              <div id="settings-haptics-row" class="settings-toggle-row">
+                <span class="settings-label">Haptics</span>
+                <button id="settings-haptics-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
+                  ON
+                </button>
+              </div>
+              <div class="settings-toggle-row">
+                <span class="settings-label">Best-Score Chase Cues</span>
+                <button id="settings-pb-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
+                  ON
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <h3 class="shop-section-title">PILOT PROFILE</h3>
+              <div class="nickname-row">
+                <input
+                  id="settings-nickname-input"
+                  class="nickname-input"
+                  type="text"
+                  maxlength="14"
+                  placeholder="Display name (e.g. Ace)"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Pilot display name"
+                />
+                <button id="settings-nickname-save" class="shop-action-btn equipped" type="button">
+                  SAVE
+                </button>
+              </div>
+              <div class="profile-meta-row">
+                <label for="settings-country-select" class="sr-only">Optional country</label>
+                <select
+                  id="settings-country-select"
+                  class="country-select"
+                  aria-label="Optional country"
+                ></select>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <div class="cloud-card-head">
+                <h3 class="shop-section-title">ACCOUNT &amp; CLOUD BACKUP</h3>
+                <span id="settings-cloud-badge" class="cloud-status-pill local-only">LOCAL SAVE</span>
+              </div>
+              <p id="settings-cloud-msg" class="cloud-status-msg">
+                Your progress is saved safely on this device.
+              </p>
+              <div class="cloud-actions-row">
+                <button id="settings-signin-btn" class="primary-btn compact-primary hidden" type="button">
+                  CONTINUE WITH GOOGLE
+                </button>
+                <button id="settings-backup-btn" class="primary-btn compact-primary hidden" type="button">
+                  BACKUP SAVE
+                </button>
+                <button id="settings-restore-btn" class="secondary-btn compact-btn hidden" type="button">
+                  RESTORE BACKUP
+                </button>
+                <button id="settings-signout-btn" class="secondary-btn compact-btn hidden" type="button">
+                  SIGN OUT
+                </button>
+              </div>
             </div>
           </div>
+
+          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.2</p>
+        </div>
+      </section>
+
+      <!-- First-Launch Welcome Screen (Firebase-enabled Android builds after splash; never blocks unconfigured web) -->
+      <section
+        id="welcome-overlay"
+        class="overlay welcome-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Welcome to Orbit Snap"
+      >
+        <div class="welcome-card">
+          <div class="welcome-emblem-wrap" aria-hidden="true">
+            <svg class="welcome-emblem-svg" viewBox="0 0 120 120" fill="none">
+              <defs>
+                <linearGradient id="welcome-cyan-arc" x1="16" y1="104" x2="72" y2="48" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#19b5ff" stop-opacity="0.2" />
+                  <stop offset="100%" stop-color="#38f2ff" stop-opacity="1" />
+                </linearGradient>
+                <linearGradient id="welcome-trail" x1="34" y1="84" x2="78" y2="42" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#38f2ff" stop-opacity="0" />
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0.95" />
+                </linearGradient>
+              </defs>
+              <!-- Lower-left cyan launch orbit -->
+              <circle cx="40" cy="82" r="24" stroke="url(#welcome-cyan-arc)" stroke-width="5.5" class="welcome-arc-pulse" />
+              <!-- Upper-right vivid fuchsia target orbit -->
+              <circle cx="82" cy="38" r="21" stroke="#ff3ef2" stroke-width="5.5" class="welcome-target-pulse" />
+              <circle cx="82" cy="38" r="7" fill="#ff3ef2" fill-opacity="0.28" />
+              <!-- Tapered comet transfer trail -->
+              <path d="M40 78 Q 58 60 76 43" stroke="url(#welcome-trail)" stroke-width="5" stroke-linecap="round" class="welcome-trail-glow" />
+              <!-- Animated bright moving orb -->
+              <g class="welcome-orb-glide">
+                <circle cx="62" cy="56" r="11" fill="#38f2ff" fill-opacity="0.28" />
+                <circle cx="62" cy="56" r="6.5" fill="#ffffff" />
+              </g>
+            </svg>
+          </div>
+
+          <h1 class="welcome-title">
+            <span>ORBIT</span>
+            <span class="accent">SNAP</span>
+          </h1>
+          <p class="welcome-subtitle">
+            Back up your progress across devices with Google, or jump straight in offline as a guest.
+          </p>
+
+          <p id="welcome-status-msg" class="welcome-status-msg hidden" role="status" aria-live="polite"></p>
+
+          <div class="welcome-actions">
+            <button id="welcome-google-btn" class="primary-btn welcome-btn" type="button">
+              CONTINUE WITH GOOGLE
+            </button>
+            <button id="welcome-guest-btn" class="secondary-btn welcome-btn welcome-guest-btn" type="button">
+              PLAY AS GUEST
+            </button>
+          </div>
+
+          <p class="welcome-footnote">
+            Optional backup only &bull; You can switch or sign in anytime from Settings.
+          </p>
         </div>
       </section>
     </div>

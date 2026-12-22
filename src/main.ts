@@ -41,7 +41,7 @@ import {
   type GlobalLeaderboardResult,
 } from './game/leaderboardFoundation';
 import { getGlobalBoardId, getUtcDateString } from './game/leaderboardRanking';
-import { initNativeBridge } from './game/native';
+import { initNativeBridge, isNativeApp } from './game/native';
 import { PerformanceMonitor } from './game/performance';
 import {
   ACHIEVEMENTS,
@@ -53,6 +53,11 @@ import {
 } from './game/progression';
 import { OrbitSnapRenderer } from './game/renderer';
 import { deliverShareOrCopy, formatShareCard, formatShotGrid } from './game/share';
+import {
+  APP_VERSION_LABEL,
+  runWelcomeGoogleSignIn,
+  shouldShowFirstLaunchWelcome,
+} from './game/welcomeFlow';
 import type {
   FailReason,
   GameSnapshot,
@@ -93,13 +98,7 @@ const globalToast = mustGet<HTMLDivElement>('global-toast');
 const recordsBtn = mustGet<HTMLButtonElement>('records-btn');
 const analyticsBtn = mustGet<HTMLButtonElement>('analytics-btn');
 const pauseBtn = mustGet<HTMLButtonElement>('pause-btn');
-const musicBtn = mustGet<HTMLButtonElement>('music-btn');
-const iconMusicOn = mustGet<HTMLElement>('icon-music-on');
-const iconMusicOff = mustGet<HTMLElement>('icon-music-off');
-
-const muteBtn = mustGet<HTMLButtonElement>('mute-btn');
-const iconSoundOn = mustGet<HTMLElement>('icon-sound-on');
-const iconSoundOff = mustGet<HTMLElement>('icon-sound-off');
+const settingsBtn = mustGet<HTMLButtonElement>('settings-btn');
 
 const titleOverlay = mustGet<HTMLElement>('title-overlay');
 const titleBlock = titleOverlay.querySelector('.title-block') as HTMLElement;
@@ -109,6 +108,7 @@ const titleChallengeExit = mustGet<HTMLButtonElement>('title-challenge-exit');
 const progressOpenBtn = mustGet<HTMLButtonElement>('progress-open-btn');
 const homeLevelBadge = mustGet<HTMLSpanElement>('home-level-badge');
 const homePilotLabel = mustGet<HTMLSpanElement>('home-pilot-label');
+const homeAccountState = mustGet<HTMLSpanElement>('home-account-state');
 const homeNextUnlock = mustGet<HTMLSpanElement>('home-next-unlock');
 const homeXpFill = mustGet<HTMLDivElement>('home-xp-fill');
 const orbPickerBtn = mustGet<HTMLButtonElement>('orb-picker-btn');
@@ -257,6 +257,29 @@ const guestNicknameInput = mustGet<HTMLInputElement>('guest-nickname-input');
 const guestNicknameSave = mustGet<HTMLButtonElement>('guest-nickname-save');
 const guestCountrySelect = mustGet<HTMLSelectElement>('guest-country-select');
 const pilotProfileIdEl = mustGet<HTMLSpanElement>('pilot-profile-id');
+const pilotNicknameNote = progressOverlay.querySelector('.nickname-note') as HTMLParagraphElement;
+const settingsOverlay = mustGet<HTMLElement>('settings-overlay');
+const settingsCloseBtn = mustGet<HTMLButtonElement>('settings-close-btn');
+const settingsToast = mustGet<HTMLParagraphElement>('settings-toast');
+const settingsSoundBtn = mustGet<HTMLButtonElement>('settings-sound-btn');
+const settingsMusicBtn = mustGet<HTMLButtonElement>('settings-music-btn');
+const settingsHapticsRow = mustGet<HTMLDivElement>('settings-haptics-row');
+const settingsHapticsBtn = mustGet<HTMLButtonElement>('settings-haptics-btn');
+const settingsPbBtn = mustGet<HTMLButtonElement>('settings-pb-btn');
+const settingsNicknameInput = mustGet<HTMLInputElement>('settings-nickname-input');
+const settingsNicknameSave = mustGet<HTMLButtonElement>('settings-nickname-save');
+const settingsCountrySelect = mustGet<HTMLSelectElement>('settings-country-select');
+const settingsCloudBadge = mustGet<HTMLSpanElement>('settings-cloud-badge');
+const settingsCloudMsg = mustGet<HTMLParagraphElement>('settings-cloud-msg');
+const settingsSigninBtn = mustGet<HTMLButtonElement>('settings-signin-btn');
+const settingsBackupBtn = mustGet<HTMLButtonElement>('settings-backup-btn');
+const settingsRestoreBtn = mustGet<HTMLButtonElement>('settings-restore-btn');
+const settingsSignoutBtn = mustGet<HTMLButtonElement>('settings-signout-btn');
+const settingsVersionLabel = mustGet<HTMLParagraphElement>('settings-version-label');
+const welcomeOverlay = mustGet<HTMLElement>('welcome-overlay');
+const welcomeStatusMsg = mustGet<HTMLParagraphElement>('welcome-status-msg');
+const welcomeGoogleBtn = mustGet<HTMLButtonElement>('welcome-google-btn');
+const welcomeGuestBtn = mustGet<HTMLButtonElement>('welcome-guest-btn');
 const progressTabMissions = mustGet<HTMLButtonElement>('progress-tab-missions');
 const progressTabRewards = mustGet<HTMLButtonElement>('progress-tab-rewards');
 const progressTabBadges = mustGet<HTMLButtonElement>('progress-tab-badges');
@@ -315,21 +338,23 @@ const sound = new SoundEngine(
 );
 sound.setPbCuesEnabled(engine.stats.pbCuesAudioHaptics);
 
-// Populate optional country selector cleanly without any network call
+// Populate optional country selectors cleanly without any network call
 // OPTIONAL_COUNTRIES labels already include each country code (e.g. "India (IN)")
-guestCountrySelect.innerHTML = '';
-for (const entry of OPTIONAL_COUNTRIES) {
-  const opt = document.createElement('option');
-  opt.value = entry.code;
-  opt.textContent = entry.label;
-  guestCountrySelect.appendChild(opt);
+for (const sel of [guestCountrySelect, settingsCountrySelect]) {
+  sel.innerHTML = '';
+  for (const entry of OPTIONAL_COUNTRIES) {
+    const opt = document.createElement('option');
+    opt.value = entry.code;
+    opt.textContent = entry.label;
+    sel.appendChild(opt);
+  }
 }
 
 // Apply detected initial quality profile to renderer & engine
 const initialProfile = perfMonitor.getProfile();
 renderer.setQualityProfile(initialProfile);
 engine.setPerformanceProfile(initialProfile.maxParticles, initialProfile.particleScale);
-haptics.setMuted(engine.stats.muted);
+haptics.setEnabled(engine.stats.hapticsEnabled);
 analytics.startSession();
 
 let lastDisplayedScore = -1;
@@ -343,8 +368,9 @@ let challengeToastTimeout: number | null = null;
 let shareToastTimeout: number | null = null;
 let globalToastTimeout: number | null = null;
 let progressToastTimeout: number | null = null;
+let settingsToastTimeout: number | null = null;
 
-type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics' | 'progress';
+type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics' | 'progress' | 'settings';
 let activeModal: ActiveModal = 'none';
 let activeShopTab: 'orbs' | 'trails' | 'style' | 'music' = 'orbs';
 let activeProgressTab: 'missions' | 'rewards' | 'badges' | 'cloud' = 'missions';
@@ -356,6 +382,8 @@ let globalBoardLoading = false;
 let globalBoardResult: GlobalLeaderboardResult | null = null;
 let globalFetchSeq = 0;
 let syncConflictOpen = false;
+let welcomeOpen = false;
+let welcomeBusy = false;
 
 let previewOrbId: OrbSkinId = getEffectiveOrbId(engine.stats);
 let previewTrailId: TrailStyleId = getEffectiveTrailId(engine.stats);
@@ -431,7 +459,7 @@ const MEDAL_LABELS: Record<Exclude<MedalTier, 'none'>, string> = {
 };
 
 function isAnyModalOpen(): boolean {
-  return activeModal !== 'none' || simAdOpen || syncConflictOpen;
+  return activeModal !== 'none' || simAdOpen || syncConflictOpen || welcomeOpen;
 }
 
 const cloudManager = new CloudBackupManager({
@@ -446,16 +474,19 @@ const cloudManager = new CloudBackupManager({
       sound.setMusicMuted(engine.stats.musicMuted);
       sound.setTheme(engine.stats.selectedAudioTheme);
       sound.setPbCuesEnabled(engine.stats.pbCuesAudioHaptics);
-      haptics.setMuted(engine.stats.muted);
+      haptics.setEnabled(engine.stats.hapticsEnabled);
       syncAudioIcons();
       renderHomeProgressSummary();
       renderActiveOrbSummary();
       if (activeModal === 'progress') renderProgressModal();
+      if (activeModal === 'settings') renderSettingsModal();
       if (activeModal === 'records') renderRecordsModal();
       if (activeModal === 'shop') renderShopModal();
     },
     onStateChange: () => {
       renderCloudPanel();
+      renderSettingsCloudSection();
+      renderHomeProgressSummary();
       renderConflictModal();
     },
   },
@@ -473,11 +504,116 @@ function formatCompactTimestamp(iso: string | null): string {
   });
 }
 
+function showSettingsToast(message: string, isWarn = false): void {
+  settingsToast.textContent = message;
+  settingsToast.classList.toggle('warn', isWarn);
+  settingsToast.classList.remove('hidden');
+  if (settingsToastTimeout !== null) window.clearTimeout(settingsToastTimeout);
+  settingsToastTimeout = window.setTimeout(() => settingsToast.classList.add('hidden'), 2400);
+}
+
+function setWelcomeVisible(show: boolean): void {
+  welcomeOpen = show;
+  welcomeOverlay.classList.toggle('hidden', !show);
+  if (!show && engine.phase === 'title') {
+    armTitlePlayGuard(350);
+  }
+}
+
+function setWelcomeStatus(message: string | null, isError = false): void {
+  if (!message) {
+    welcomeStatusMsg.classList.add('hidden');
+    welcomeStatusMsg.textContent = '';
+    welcomeStatusMsg.classList.remove('error');
+    return;
+  }
+  welcomeStatusMsg.textContent = message;
+  welcomeStatusMsg.classList.toggle('error', isError);
+  welcomeStatusMsg.classList.remove('hidden');
+}
+
+function renderSettingsCloudSection(): void {
+  const state = cloudManager.getState();
+  settingsCloudBadge.classList.remove('local-only', 'signed-in', 'signed-out');
+  if (!state.configured) {
+    settingsCloudBadge.textContent = 'LOCAL SAVE';
+    settingsCloudBadge.classList.add('local-only');
+    settingsCloudMsg.textContent =
+      'Your progress is saved safely on this device. Google backup is available in supported mobile builds.';
+    settingsSigninBtn.classList.add('hidden');
+    settingsBackupBtn.classList.add('hidden');
+    settingsRestoreBtn.classList.add('hidden');
+    settingsSignoutBtn.classList.add('hidden');
+    return;
+  }
+
+  if (state.mode === 'signed_in' || state.mode === 'syncing') {
+    const busy = state.mode === 'syncing';
+    settingsCloudBadge.textContent = busy ? 'SYNCING...' : 'SIGNED IN';
+    settingsCloudBadge.classList.add(busy ? 'signed-out' : 'signed-in');
+    const accountLabel = state.user?.displayName || 'Google Account';
+    settingsCloudMsg.textContent = state.lastSyncedAt
+      ? `Signed in as ${accountLabel}. Last backup check: ${formatCompactTimestamp(state.lastSyncedAt)}.`
+      : `Signed in as ${accountLabel}. Use Backup or Restore below anytime.`;
+    settingsSigninBtn.classList.add('hidden');
+    settingsBackupBtn.classList.remove('hidden');
+    settingsRestoreBtn.classList.remove('hidden');
+    settingsSignoutBtn.classList.remove('hidden');
+    settingsBackupBtn.disabled = busy;
+    settingsRestoreBtn.disabled = busy;
+    settingsSignoutBtn.disabled = busy;
+    settingsBackupBtn.textContent = busy ? 'WORKING...' : 'BACKUP SAVE';
+    settingsRestoreBtn.textContent = busy ? 'CHECKING...' : 'RESTORE BACKUP';
+  } else {
+    settingsCloudBadge.textContent = 'GUEST';
+    settingsCloudBadge.classList.add('signed-out');
+    settingsCloudMsg.textContent =
+      'Playing locally as a guest. Sign in with Google to back up or restore your progress across devices.';
+    settingsSigninBtn.classList.remove('hidden');
+    settingsSigninBtn.disabled = false;
+    settingsSigninBtn.textContent = 'CONTINUE WITH GOOGLE';
+    settingsBackupBtn.classList.add('hidden');
+    settingsRestoreBtn.classList.add('hidden');
+    settingsSignoutBtn.classList.add('hidden');
+  }
+}
+
+function renderSettingsModal(): void {
+  const sfxOn = !sound.isMuted();
+  settingsSoundBtn.textContent = sfxOn ? 'ON' : 'OFF';
+  settingsSoundBtn.classList.toggle('equipped', sfxOn);
+  settingsSoundBtn.setAttribute('aria-pressed', String(sfxOn));
+
+  const musicOn = !sound.isMusicMuted();
+  settingsMusicBtn.textContent = musicOn ? 'ON' : 'OFF';
+  settingsMusicBtn.classList.toggle('equipped', musicOn);
+  settingsMusicBtn.setAttribute('aria-pressed', String(musicOn));
+
+  const hapticsSupported = haptics.isSupported();
+  settingsHapticsRow.classList.toggle('hidden', !hapticsSupported);
+  if (hapticsSupported) {
+    const hapticsOn = engine.stats.hapticsEnabled;
+    settingsHapticsBtn.textContent = hapticsOn ? 'ON' : 'OFF';
+    settingsHapticsBtn.classList.toggle('equipped', hapticsOn);
+    settingsHapticsBtn.setAttribute('aria-pressed', String(hapticsOn));
+  }
+
+  const pbOn = engine.stats.pbCuesAudioHaptics;
+  settingsPbBtn.textContent = pbOn ? 'ON' : 'OFF';
+  settingsPbBtn.classList.toggle('equipped', pbOn);
+  settingsPbBtn.setAttribute('aria-pressed', String(pbOn));
+
+  settingsNicknameInput.value = engine.stats.guestNickname;
+  settingsCountrySelect.value = engine.stats.countryCode;
+  settingsVersionLabel.textContent = `Orbit Snap • ${APP_VERSION_LABEL}`;
+  renderSettingsCloudSection();
+}
+
 function renderCloudPanel(): void {
   const state = cloudManager.getState();
   cloudStatusBadge.classList.remove('local-only', 'signed-in', 'signed-out');
   if (!state.configured) {
-    cloudStatusBadge.textContent = 'LOCAL-ONLY';
+    cloudStatusBadge.textContent = 'LOCAL SAVE';
     cloudStatusBadge.classList.add('local-only');
   } else if (state.mode === 'syncing') {
     cloudStatusBadge.textContent = 'SYNCING...';
@@ -486,50 +622,60 @@ function renderCloudPanel(): void {
     cloudStatusBadge.textContent = 'SIGNED IN';
     cloudStatusBadge.classList.add('signed-in');
   } else {
-    cloudStatusBadge.textContent = 'READY • SIGNED OUT';
+    cloudStatusBadge.textContent = 'GUEST';
     cloudStatusBadge.classList.add('signed-out');
   }
 
-  cloudStatusMsg.textContent = state.lastSyncedAt
-    ? `${state.lastMessage} Last sync: ${formatCompactTimestamp(state.lastSyncedAt)}.`
-    : state.lastMessage;
-
   if (!state.configured) {
+    cloudStatusMsg.textContent = 'Your progress is saved safely on this device.';
     cloudSigninBtn.classList.remove('hidden');
     cloudSigninBtn.disabled = true;
-    cloudSigninBtn.textContent = 'GOOGLE SIGN-IN (NOT CONFIGURED)';
+    cloudSigninBtn.textContent = 'GOOGLE SIGN-IN UNAVAILABLE';
     cloudSyncBtn.classList.add('hidden');
     cloudRestoreBtn.classList.add('hidden');
     cloudSignoutBtn.classList.add('hidden');
     cloudConfigNote.textContent =
-      'Zero fabricated sync: native Android Credential Manager bridge stays inactive until Firebase & Google Sign-In env config is provided.';
+      'Offline guest saves stay on this device. Cloud backup is available on supported mobile builds.';
   } else if (state.mode === 'signed_in' || state.mode === 'syncing') {
+    const busy = state.mode === 'syncing';
+    cloudStatusMsg.textContent = state.lastSyncedAt
+      ? `${state.lastMessage} Last sync: ${formatCompactTimestamp(state.lastSyncedAt)}.`
+      : state.lastMessage;
     cloudSigninBtn.classList.add('hidden');
     cloudSyncBtn.classList.remove('hidden');
     cloudRestoreBtn.classList.remove('hidden');
     cloudSignoutBtn.classList.remove('hidden');
-    cloudSyncBtn.disabled = state.mode === 'syncing';
-    cloudRestoreBtn.disabled = state.mode === 'syncing';
-    cloudSignoutBtn.disabled = state.mode === 'syncing';
-    cloudSyncBtn.textContent = state.mode === 'syncing' ? 'SYNCING...' : 'BACKUP NOW';
-    cloudRestoreBtn.textContent =
-      state.mode === 'syncing' ? 'CHECKING CLOUD...' : 'RESTORE FROM CLOUD';
-    cloudConfigNote.textContent = `Signed in as ${state.user?.displayName ?? 'Google Pilot'} • Private owner-only save (/playerSaves/uid).`;
+    cloudSyncBtn.disabled = busy;
+    cloudRestoreBtn.disabled = busy;
+    cloudSignoutBtn.disabled = busy;
+    cloudSyncBtn.textContent = busy ? 'SYNCING...' : 'BACKUP SAVE';
+    cloudRestoreBtn.textContent = busy ? 'CHECKING...' : 'RESTORE BACKUP';
+    cloudConfigNote.textContent = `Signed in as ${state.user?.displayName ?? 'Google Account'} • Private cloud backup ready.`;
   } else {
+    cloudStatusMsg.textContent =
+      'Playing locally as a guest. Sign in with Google anytime to back up or restore your progress.';
     cloudSigninBtn.classList.remove('hidden');
     cloudSigninBtn.disabled = false;
-    cloudSigninBtn.textContent = 'SIGN IN WITH GOOGLE';
+    cloudSigninBtn.textContent = 'CONTINUE WITH GOOGLE';
     cloudSyncBtn.classList.add('hidden');
     cloudRestoreBtn.classList.add('hidden');
     cloudSignoutBtn.classList.add('hidden');
     cloudConfigNote.textContent =
-      'Optional backup & restore only — offline guest play never requires sign-in.';
+      'Optional backup & restore only — playing offline never requires an account.';
   }
 
-  const optInLabel = engine.stats.leaderboardOptIn ? 'Opted in (public name/score when server live)' : 'Private by default (nothing shared)';
+  const optInLabel = engine.stats.leaderboardOptIn
+    ? 'Opted in for public rankings'
+    : 'Private by default (nothing shared)';
   cloudLeaderboardNote.textContent = globalLeaderboard.isConfigured()
-    ? `Global Top 10 reads verified Classic & UTC Daily boards (client writes denied). Privacy: ${optInLabel}.`
-    : `Global Top 10 is offline/unconfigured in this local build; Local Top 3 remains active. Privacy: ${optInLabel}.`;
+    ? `Global Top 10 shows verified Classic & UTC Daily boards. Privacy: ${optInLabel}.`
+    : `Global Top 10 is offline right now; Local Top 3 is always available. Privacy: ${optInLabel}.`;
+
+  // Keep Pilot note free of confusing "guest" text while signed in with Google
+  const isSignedIn = state.mode === 'signed_in' || state.mode === 'syncing';
+  pilotNicknameNote.textContent = isSignedIn
+    ? 'Signed in with Google • Saved on this device & ready for manual backup'
+    : 'Instant offline guest • Saved locally • Never sent to analytics';
 }
 
 function renderConflictBox(
@@ -672,16 +818,10 @@ function showShareFeedback(message: string, style: 'ok' | 'muted' | 'warn'): voi
 }
 
 function syncAudioIcons(): void {
-  const muted = sound.isMuted();
-  const musicOff = muted || sound.isMusicMuted();
-  iconSoundOn.classList.toggle('hidden', muted);
-  iconSoundOff.classList.toggle('hidden', !muted);
-  muteBtn.setAttribute('aria-pressed', String(muted));
-  haptics.setMuted(muted);
-
-  iconMusicOn.classList.toggle('hidden', musicOff);
-  iconMusicOff.classList.toggle('hidden', !musicOff);
-  musicBtn.setAttribute('aria-pressed', String(sound.isMusicMuted()));
+  haptics.setEnabled(engine.stats.hapticsEnabled);
+  if (activeModal === 'settings') {
+    renderSettingsModal();
+  }
 }
 
 function showTierBanner(tier: number, label: string): void {
@@ -741,6 +881,7 @@ function setActiveModal(modal: ActiveModal): void {
   challengeOverlay.classList.toggle('hidden', modal !== 'challenge');
   analyticsOverlay.classList.toggle('hidden', modal !== 'analytics');
   progressOverlay.classList.toggle('hidden', modal !== 'progress');
+  settingsOverlay.classList.toggle('hidden', modal !== 'settings');
 
   if (modal === 'shop') {
     shopToast.classList.add('hidden');
@@ -759,6 +900,9 @@ function setActiveModal(modal: ActiveModal): void {
   } else if (modal === 'progress') {
     progressToast.classList.add('hidden');
     renderProgressModal();
+  } else if (modal === 'settings') {
+    settingsToast.classList.add('hidden');
+    renderSettingsModal();
   }
 }
 
@@ -800,14 +944,21 @@ function renderHomeProgressSummary(): void {
   const nextUnlock = getNextUnlockInfo(engine.stats);
   const doneMissions = engine.stats.dailyMissions.missions.filter((m) => m.claimed).length;
   const totalMissions = engine.stats.dailyMissions.missions.length;
+  const cloudState = cloudManager.getState();
+  const signedIn = cloudState.mode === 'signed_in' || cloudState.mode === 'syncing';
 
   homeLevelBadge.textContent = `LVL ${lvl.level}`;
+  const fallbackName = signedIn && cloudState.user?.displayName ? cloudState.user.displayName : lvl.pilotTitle;
   const baseLabel = engine.stats.guestNickname
     ? engine.stats.guestNickname.toUpperCase()
-    : lvl.pilotTitle;
+    : fallbackName.toUpperCase();
   homePilotLabel.textContent = engine.stats.countryCode
     ? `${baseLabel} • ${engine.stats.countryCode}`
     : baseLabel;
+
+  homeAccountState.textContent = signedIn ? (cloudState.lastSyncedAt ? 'SYNCED' : 'GOOGLE') : 'GUEST';
+  homeAccountState.classList.toggle('signed-in', signedIn);
+
   homeNextUnlock.textContent = `NEXT: ${nextUnlock.label} • ${doneMissions}/${totalMissions} ▸`;
   homeXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
   applyProfileFrameVisual();
@@ -824,7 +975,7 @@ function renderProgressModal(): void {
   progressXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
   guestNicknameInput.value = engine.stats.guestNickname;
   guestCountrySelect.value = engine.stats.countryCode;
-  pilotProfileIdEl.textContent = `ID: ${engine.stats.profileId}`;
+  pilotProfileIdEl.textContent = '';
   setProgressTab(activeProgressTab);
   renderCloudPanel();
 
@@ -1694,8 +1845,8 @@ function renderRecordsModal(): void {
   recordsModalTitle.textContent = isGlobal ? 'GLOBAL TOP 10' : 'TOP 3 RECORDS';
   recordsScopeChip.textContent = isGlobal
     ? globalLeaderboard.isConfigured()
-      ? 'VERIFIED READ-ONLY'
-      : 'LOCAL-ONLY BUILD'
+      ? 'VERIFIED TOP 10'
+      : 'OFFLINE MODE'
     : 'LOCAL SAVE';
   recordsScopeLocal.classList.toggle('active', !isGlobal);
   recordsScopeLocal.setAttribute('aria-selected', String(!isGlobal));
@@ -2064,9 +2215,10 @@ function syncUI(snap: GameSnapshot): void {
     hudChronoPill.classList.add('hidden');
   }
 
-  // Top-right icons: Records on title; QA Analytics only when explicitly enabled; Pause during play
+  // Top-right icons: Records & Settings Gear on title; QA Analytics only when explicitly enabled; Pause during play
   recordsBtn.classList.toggle('hidden', snap.phase !== 'title');
   analyticsBtn.classList.toggle('hidden', !qaToolsEnabled || snap.phase !== 'title');
+  settingsBtn.classList.toggle('hidden', snap.phase === 'playing');
   pauseBtn.classList.toggle('hidden', snap.phase !== 'playing');
   pauseOverlay.classList.toggle('hidden', !(snap.phase === 'playing' && snap.paused));
 
@@ -3250,25 +3402,154 @@ analyticsResetBtn.addEventListener('click', (e) => {
   showAnalyticsToast('Local analytics cleared');
 });
 
-// Audio controls
-musicBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-musicBtn.addEventListener('click', (e) => {
+// Settings Gear & Polished Settings Modal handlers
+settingsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+settingsBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  const nextMusicMuted = !sound.isMusicMuted();
-  sound.setMusicMuted(nextMusicMuted);
-  engine.setMusicMuted(nextMusicMuted);
-  if (!nextMusicMuted && !sound.isMuted()) sound.unlock();
-  syncAudioIcons();
+  if (engine.phase === 'playing') return;
+  setActiveModal('settings');
 });
 
-muteBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-muteBtn.addEventListener('click', (e) => {
+settingsCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+settingsCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setActiveModal('none');
+});
+
+settingsOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+settingsOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (e.target === settingsOverlay) setActiveModal('none');
+});
+
+settingsSoundBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   const nextMuted = !sound.isMuted();
   sound.setMuted(nextMuted);
   engine.setMuted(nextMuted);
   if (!nextMuted) sound.unlock();
-  syncAudioIcons();
+  renderSettingsModal();
+});
+
+settingsMusicBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const nextMusicMuted = !sound.isMusicMuted();
+  sound.setMusicMuted(nextMusicMuted);
+  engine.setMusicMuted(nextMusicMuted);
+  if (!nextMusicMuted && !sound.isMuted()) sound.unlock();
+  renderSettingsModal();
+});
+
+settingsHapticsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const next = engine.setHapticsEnabled(!engine.stats.hapticsEnabled);
+  haptics.setEnabled(next);
+  if (next) haptics.trigger('snap');
+  renderSettingsModal();
+});
+
+settingsPbBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const next = !engine.stats.pbCuesAudioHaptics;
+  engine.setPbCuesAudioHaptics(next);
+  sound.setPbCuesEnabled(next);
+  renderSettingsModal();
+});
+
+settingsNicknameSave.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const saved = engine.setGuestNickname(settingsNicknameInput.value);
+  settingsNicknameInput.value = saved;
+  guestNicknameInput.value = saved;
+  renderSettingsModal();
+  renderHomeProgressSummary();
+  showSettingsToast(saved ? `Display name saved: ${saved}` : 'Display name cleared');
+});
+
+settingsCountrySelect.addEventListener('change', (e) => {
+  e.stopPropagation();
+  const saved = engine.setCountryCode(settingsCountrySelect.value);
+  settingsCountrySelect.value = saved;
+  guestCountrySelect.value = saved;
+  renderSettingsModal();
+  renderHomeProgressSummary();
+  showSettingsToast(saved ? `Country set to ${saved}` : 'Country cleared (Private)');
+});
+
+settingsSigninBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.signIn();
+  renderSettingsModal();
+  showSettingsToast(res.message, !res.ok);
+});
+
+settingsBackupBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.syncOrCheckConflict();
+  renderSettingsModal();
+  showSettingsToast(res.message, !res.ok);
+});
+
+settingsRestoreBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.restoreFromCloud();
+  renderSettingsModal();
+  showSettingsToast(res.message, !res.ok);
+});
+
+settingsSignoutBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  await cloudManager.signOut();
+  renderSettingsModal();
+  showSettingsToast('Signed out. Your local progress stays safely on this device.');
+});
+
+// First-launch Welcome overlay handlers (blocks tap-through; cancellation/failure stays on Welcome)
+welcomeOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+welcomeOverlay.addEventListener('click', (e) => e.stopPropagation());
+
+welcomeGuestBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+welcomeGuestBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (welcomeBusy) return;
+  sound.unlock();
+  engine.setWelcomeChoice('guest');
+  setWelcomeStatus(null);
+  setWelcomeVisible(false);
+  renderHomeProgressSummary();
+  showGlobalToast('Playing offline as Guest');
+});
+
+welcomeGoogleBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+welcomeGoogleBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (welcomeBusy) return;
+  sound.unlock();
+  welcomeBusy = true;
+  welcomeGoogleBtn.disabled = true;
+  welcomeGuestBtn.disabled = true;
+  welcomeGoogleBtn.textContent = 'SIGNING IN...';
+  setWelcomeStatus('Connecting to Google...', false);
+
+  const outcome = await runWelcomeGoogleSignIn({
+    cloudManager,
+    markWelcomeCompleted: (choice) => engine.setWelcomeChoice(choice),
+  });
+
+  welcomeBusy = false;
+  welcomeGoogleBtn.disabled = false;
+  welcomeGuestBtn.disabled = false;
+  welcomeGoogleBtn.textContent = 'CONTINUE WITH GOOGLE';
+
+  if (outcome.outcome === 'stay_on_welcome') {
+    setWelcomeStatus(outcome.message, true);
+    return;
+  }
+
+  setWelcomeStatus(null);
+  setWelcomeVisible(false);
+  renderHomeProgressSummary();
+  showGlobalToast(outcome.message, Boolean(outcome.outcome === 'close_to_home' && outcome.isError));
 });
 
 menuBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -3360,6 +3641,9 @@ window.addEventListener('keydown', (e) => {
     } else if (e.code === 'Enter' && activeEl === guestNicknameInput) {
       e.preventDefault();
       guestNicknameSave.click();
+    } else if (e.code === 'Enter' && activeEl === settingsNicknameInput) {
+      e.preventDefault();
+      settingsNicknameSave.click();
     }
     return;
   }
@@ -3368,6 +3652,13 @@ window.addEventListener('keydown', (e) => {
     if (syncConflictOpen) {
       e.preventDefault();
       void cloudManager.resolveConflict('cancel');
+      return;
+    }
+    if (welcomeOpen) {
+      e.preventDefault();
+      if (!welcomeBusy) {
+        setWelcomeStatus('Choose Continue with Google or Play as Guest to enter the game.', false);
+      }
       return;
     }
     if (simAdOpen) {
@@ -3486,6 +3777,16 @@ initNativeBridge({
     handleIncomingChallenge(url, 'deep_link');
   },
   onBackButton: () => {
+    if (syncConflictOpen) {
+      void cloudManager.resolveConflict('cancel');
+      return true;
+    }
+    if (welcomeOpen) {
+      if (!welcomeBusy) {
+        setWelcomeStatus('Choose Continue with Google or Play as Guest to enter the game.', false);
+      }
+      return true;
+    }
     if (simAdOpen) {
       const sid = simAdSessionId;
       closeSimulatedAdModal();
@@ -3524,6 +3825,19 @@ if (new URLSearchParams(window.location.search).get('analytics') === '1') {
 // Initial UI sync
 syncAudioIcons();
 syncUI(engine.getSnapshot());
+renderCloudPanel();
+renderSettingsCloudSection();
+
+// First-launch Welcome on Firebase-configured native Android ONLY (unconfigured web remains instant guest)
+if (
+  shouldShowFirstLaunchWelcome({
+    cloudConfigured: cloudAdapter.isConfigured(),
+    isNativePlatform: isNativeApp(),
+    welcomeChoiceCompleted: engine.stats.welcomeChoiceCompleted,
+  })
+) {
+  setWelcomeVisible(true);
+}
 
 // Register PWA Service Worker in production web builds (skip inside Capacitor native shell)
 if ('serviceWorker' in navigator && import.meta.env.PROD && window.location.protocol !== 'capacitor:') {

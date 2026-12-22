@@ -29,14 +29,30 @@ interface CapacitorWindow extends Window {
  * - Falls back cleanly to navigator.vibrate on mobile browsers
  */
 export class HapticsManager {
-  private muted = false;
+  private enabled = true;
 
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled === true;
+  }
+
+  public isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  /** Backwards-compatible alias */
   public setMuted(muted: boolean): void {
-    this.muted = muted;
+    this.enabled = !muted;
+  }
+
+  public isSupported(): boolean {
+    if (typeof window === 'undefined') return false;
+    const cap = (window as CapacitorWindow).Capacitor;
+    if (cap?.isNativePlatform?.() && cap.Plugins?.Haptics) return true;
+    return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
   }
 
   public trigger(cue: HapticCue): void {
-    if (this.muted || typeof window === 'undefined') return;
+    if (!this.enabled || typeof window === 'undefined') return;
 
     const cap = (window as CapacitorWindow).Capacitor;
     const nativeHaptics = cap?.isNativePlatform?.() ? cap.Plugins?.Haptics : undefined;

@@ -201,7 +201,7 @@ export class FirestoreGlobalLeaderboardProvider {
         boardId,
         entries: [],
         message:
-          'Global Top 10 is not connected in this local build (Firebase config not set). Local Top 3 continues working offline.',
+          'Global Top 10 is unavailable in offline mode. Your Local Top 3 continues working offline.',
         fetchedAt: null,
       };
     }

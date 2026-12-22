@@ -421,6 +421,8 @@ export class OrbitSnapEngine {
       guestNickname: this.stats.guestNickname,
       countryCode: this.stats.countryCode,
       leaderboardOptIn: this.stats.leaderboardOptIn,
+      welcomeChoiceCompleted: this.stats.welcomeChoiceCompleted,
+      hapticsEnabled: this.stats.hapticsEnabled,
       saveRevision: this.stats.saveRevision,
       xp: this.stats.xp,
       level: lvl.level,
@@ -1054,6 +1056,23 @@ export class OrbitSnapEngine {
   public setLeaderboardOptIn(optIn: boolean): boolean {
     const next = optIn === true;
     this.stats.leaderboardOptIn = next;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return next;
+  }
+
+  /** Records local completion of the first-launch Welcome screen (never persists auth tokens) */
+  public setWelcomeChoice(choice: 'guest' | 'google'): void {
+    this.stats.welcomeChoiceCompleted = true;
+    this.stats.welcomeChoice = choice;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+  }
+
+  /** Independent persistent Haptics setting */
+  public setHapticsEnabled(enabled: boolean): boolean {
+    const next = enabled === true;
+    this.stats.hapticsEnabled = next;
     if (this.persist) saveStats(this.stats);
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
     return next;

@@ -3005,3 +3005,236 @@ body {
   color: var(--muted);
   text-align: center;
 }
+
+/* Alpha 1.9.2: Home Account State Chip, Polished Settings Modal & First-Launch Welcome Screen */
+.account-state-chip {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--muted);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.account-state-chip.signed-in {
+  background: rgba(45, 255, 155, 0.16);
+  border-color: rgba(45, 255, 155, 0.48);
+  color: #84ffc4;
+}
+
+.settings-modal {
+  gap: 8px;
+}
+
+.settings-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-section {
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.038);
+  border: 1px solid rgba(56, 242, 255, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.settings-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e6f2ff;
+}
+
+.settings-version-footer {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+/* First-Launch Welcome Screen (Native Android Firebase builds only) */
+.welcome-overlay {
+  z-index: 55;
+  pointer-events: auto;
+  background: radial-gradient(circle at 50% 24%, rgba(24, 38, 86, 0.96), rgba(5, 8, 23, 0.99) 70%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 14px;
+}
+
+.welcome-card {
+  pointer-events: auto;
+  width: min(352px, 92vw);
+  padding: 22px 18px 18px;
+  border-radius: 22px;
+  background: linear-gradient(165deg, rgba(13, 21, 52, 0.96), rgba(6, 10, 26, 0.98));
+  border: 1.5px solid rgba(56, 242, 255, 0.42);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 36px rgba(56, 242, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  animation: cardPop 0.22s ease-out;
+}
+
+.welcome-emblem-wrap {
+  width: 96px;
+  height: 96px;
+  border-radius: 24px;
+  background: radial-gradient(circle at 35% 65%, rgba(56, 242, 255, 0.16), rgba(255, 62, 242, 0.12) 60%, rgba(5, 8, 23, 0.9));
+  border: 1px solid rgba(56, 242, 255, 0.34);
+  box-shadow: 0 0 28px rgba(56, 242, 255, 0.2), inset 0 0 18px rgba(255, 62, 242, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.welcome-emblem-svg {
+  width: 82px;
+  height: 82px;
+  overflow: visible;
+}
+
+@keyframes welcomeOrbGlide {
+  0%,
+  100% {
+    transform: translate(-10px, 10px) scale(0.94);
+    opacity: 0.92;
+  }
+  55% {
+    transform: translate(11px, -11px) scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes welcomeTargetPulse {
+  0%,
+  100% {
+    opacity: 0.84;
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 7px rgba(255, 62, 242, 0.75));
+  }
+}
+
+.welcome-orb-glide {
+  animation: welcomeOrbGlide 2.4s ease-in-out infinite;
+}
+
+.welcome-target-pulse {
+  animation: welcomeTargetPulse 2.4s ease-in-out infinite;
+}
+
+.welcome-title {
+  margin: 2px 0 0;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  line-height: 1.05;
+  display: flex;
+  gap: 8px;
+}
+
+.welcome-title .accent {
+  background: linear-gradient(90deg, var(--cyan), #ff4fd8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.welcome-subtitle {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #cfe0ff;
+  max-width: 280px;
+}
+
+.welcome-status-msg {
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(255, 225, 86, 0.12);
+  border: 1px solid rgba(255, 225, 86, 0.4);
+  color: #ffe899;
+  font-size: 11px;
+  line-height: 1.38;
+  font-weight: 700;
+}
+
+.welcome-status-msg.error {
+  background: rgba(255, 56, 100, 0.14);
+  border-color: rgba(255, 56, 100, 0.45);
+  color: #ffc5d3;
+}
+
+.welcome-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 4px;
+}
+
+.welcome-btn {
+  width: 100%;
+  padding: 13px 14px;
+  font-size: 12.5px;
+  letter-spacing: 0.1em;
+}
+
+.welcome-guest-btn {
+  border: 1.5px solid rgba(56, 242, 255, 0.55);
+  background: rgba(56, 242, 255, 0.11);
+  color: #eaf9ff;
+}
+
+.welcome-footnote {
+  margin: 2px 0 0;
+  font-size: 10px;
+  line-height: 1.36;
+  color: var(--muted);
+}
+
+@media (max-height: 600px) {
+  .welcome-card {
+    padding: 16px 14px 14px;
+    gap: 8px;
+  }
+  .welcome-emblem-wrap {
+    width: 76px;
+    height: 76px;
+  }
+  .welcome-emblem-svg {
+    width: 66px;
+    height: 66px;
+  }
+  .welcome-title {
+    font-size: 24px;
+  }
+  .welcome-btn {
+    padding: 11px 12px;
+  }
+}
