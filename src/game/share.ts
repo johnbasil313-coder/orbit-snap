@@ -1,4 +1,7 @@
+import { CANONICAL_PUBLIC_URL } from './challenge';
 import type { GameSnapshot, MedalTier, ShotOutcome } from './types';
+
+export { CANONICAL_PUBLIC_URL };
 
 export const SHOT_EMOJI: Record<ShotOutcome, string> = {
   perfect: '🟣',
@@ -50,7 +53,7 @@ export function formatShotGrid(
   return [...headRows, `… (+${omitted} more)`, ...tailRows].join('\n');
 }
 
-/** Builds a clean multi-line Wordle-style share card for Daily Challenge, Friend Challenge, and Endless runs */
+/** Builds a clean multi-line Wordle-style share card with canonical public URL (never localhost/query leakage) */
 export function formatShareCard(snap: GameSnapshot): string {
   const header =
     snap.mode === 'daily'
@@ -60,14 +63,17 @@ export function formatShareCard(snap: GameSnapshot): string {
         : 'Orbit Snap Endless';
 
   const medalText = MEDAL_SHARE_LABEL[snap.medal];
-  const challengeResult =
-    snap.mode === 'challenge' && snap.challenge
-      ? snap.challengeOutcome === 'win'
-        ? `🏆 Won (${snap.score} vs ${snap.challenge.targetScore})`
-        : snap.challengeOutcome === 'tie'
-          ? `🤝 Tied (${snap.score} vs ${snap.challenge.targetScore})`
-          : `⚔️ ${snap.score} vs ${snap.challenge.targetScore}`
-      : '';
+  let challengeResult = '';
+  if (snap.mode === 'challenge' && snap.challenge) {
+    const diff = snap.score - snap.challenge.targetScore;
+    if (diff > 0) {
+      challengeResult = `🏆 Won by +${diff} (${snap.score} vs ${snap.challenge.targetScore})`;
+    } else if (diff === 0) {
+      challengeResult = `🤝 Tied (${snap.score} vs ${snap.challenge.targetScore})`;
+    } else {
+      challengeResult = `⚔️ ${snap.score} vs ${snap.challenge.targetScore} (${Math.abs(diff)} short)`;
+    }
+  }
   const summaryParts = [
     ...(challengeResult ? [challengeResult] : [`Score: ${snap.score}`]),
     ...(medalText ? [medalText] : []),
@@ -80,6 +86,8 @@ export function formatShareCard(snap: GameSnapshot): string {
   if (grid) {
     lines.push('', grid);
   }
+
+  lines.push('', CANONICAL_PUBLIC_URL);
 
   return lines.join('\n');
 }
@@ -95,16 +103,47 @@ export interface SharePayload {
   title: string;
   text: string;
   url?: string;
+  dialogTitle?: string;
   clipboardText: string;
   copiedMessage: string;
   sharedMessage?: string;
 }
 
+export interface NativeShareRequest {
+  title: string;
+  text: string;
+  dialogTitle?: string;
+}
+
+export interface NativeSharePluginResult {
+  status: 'shared' | 'cancelled';
+}
+
 export interface ShareCapabilities {
+  nativeShare?: (req: NativeShareRequest) => Promise<NativeSharePluginResult>;
   share?: (data: ShareData) => Promise<void>;
   canShare?: (data?: ShareData) => boolean;
   writeClipboard?: (text: string) => Promise<void>;
   fallbackCopy?: (text: string) => boolean;
+}
+
+interface CapacitorShareWindow extends Window {
+  Capacitor?: {
+    isNativePlatform?: () => boolean;
+    Plugins?: {
+      OrbitSnapShare?: {
+        share?: (req: NativeShareRequest) => Promise<NativeSharePluginResult>;
+      };
+    };
+  };
+}
+
+function getNativeShareFn(): ShareCapabilities['nativeShare'] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const cap = (window as CapacitorShareWindow).Capacitor;
+  if (!cap?.isNativePlatform?.()) return undefined;
+  const shareFn = cap.Plugins?.OrbitSnapShare?.share;
+  return typeof shareFn === 'function' ? shareFn.bind(cap.Plugins?.OrbitSnapShare) : undefined;
 }
 
 function defaultLegacyCopy(text: string): boolean {
@@ -127,9 +166,11 @@ function defaultLegacyCopy(text: string): boolean {
 }
 
 /**
- * Reliable native share / clipboard delivery with explicit, honest status feedback:
- * - Uses navigator.share when supported and returns 'shared' or 'cancelled' on AbortError.
- * - Falls back to navigator.clipboard or execCommand('copy') when native share is unavailable or fails.
+ * Reliable native Android / Web Share / clipboard delivery with explicit, honest status feedback:
+ * - On native Android (Capacitor), opens the real Android ACTION_SEND share chooser via OrbitSnapShare
+ *   with the full intact clipboardText (no trimming of long challenge URLs) and accurate cancellation status.
+ * - On Web, uses navigator.share when supported and returns 'shared' or 'cancelled' on AbortError.
+ * - Falls back to navigator.clipboard or execCommand('copy') when native/web share is unavailable or fails.
  * - Reports an honest 'error' message if neither share nor clipboard succeeds.
  */
 export async function deliverShareOrCopy(
@@ -137,12 +178,32 @@ export async function deliverShareOrCopy(
   caps?: ShareCapabilities
 ): Promise<ShareResult> {
   const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  const nativeShareFn = caps?.nativeShare ?? getNativeShareFn();
   const shareFn = caps?.share ?? (nav?.share ? nav.share.bind(nav) : undefined);
   const canShareFn = caps?.canShare ?? (nav?.canShare ? nav.canShare.bind(nav) : undefined);
   const writeClipboardFn =
     caps?.writeClipboard ??
     (nav?.clipboard?.writeText ? nav.clipboard.writeText.bind(nav.clipboard) : undefined);
   const fallbackCopyFn = caps?.fallbackCopy ?? defaultLegacyCopy;
+
+  if (nativeShareFn) {
+    try {
+      const nativeRes = await nativeShareFn({
+        title: payload.title,
+        text: payload.clipboardText,
+        dialogTitle: payload.dialogTitle ?? payload.title,
+      });
+      if (nativeRes?.status === 'cancelled') {
+        return { status: 'cancelled', message: 'Share cancelled' };
+      }
+      return {
+        status: 'shared',
+        message: payload.sharedMessage ?? 'Shared!',
+      };
+    } catch {
+      // Fall through cleanly to clipboard copy on native share launch failure
+    }
+  }
 
   if (shareFn) {
     const shareData: ShareData = {

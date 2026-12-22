@@ -2,10 +2,13 @@ import type { ChallengeData, GhostPoint } from './types';
 
 export const CHALLENGE_APP_SCHEME = 'orbitsnap';
 export const CHALLENGE_WEB_ORIGIN = 'https://orbit-snap-nine.vercel.app';
+export const CANONICAL_PUBLIC_URL = `${CHALLENGE_WEB_ORIGIN}/`;
 
 const CHALLENGE_VERSION = 1;
 const INTEGRITY_SALT = 'os-ch-v1-9c4f7a2d';
 const MAX_TIMELINE_POINTS = 120;
+const MAX_TOKEN_LENGTH = 6000;
+const MAX_INPUT_URL_LENGTH = 8192;
 const MAX_PLAUSIBLE_SCORE = 5000;
 const MIN_SECONDS_PER_RING = 0.12; // Physical floor for fastest possible Warp/Turbo flight
 
@@ -64,8 +67,22 @@ function fromBase64Url(token: string): string | null {
 }
 
 export function sanitizeChallengerName(name?: string): string {
-  const cleaned = (name ?? 'RIVAL')
+  const raw = typeof name === 'string' ? name.trim() : '';
+  if (!raw) return 'RIVAL';
+  // Never leak emails, internal profile/Firebase IDs, or URLs into shared challenge cards
+  if (
+    raw.includes('@') ||
+    /^osp[_-]/i.test(raw) ||
+    /^uid[_:-]?/i.test(raw) ||
+    /^https?:\/\//i.test(raw) ||
+    /^www\./i.test(raw) ||
+    /^[a-f0-9]{16,}$/i.test(raw)
+  ) {
+    return 'RIVAL';
+  }
+  const cleaned = raw
     .replace(/[^A-Za-z0-9 _-]/g, '')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 14);
   return cleaned || 'RIVAL';
@@ -75,6 +92,15 @@ export function generateRunSeed(rng: () => number = Math.random): string {
   const a = Math.floor(rng() * 0xffffffff) >>> 0;
   const b = Math.floor(rng() * 0xffffffff) >>> 0;
   return `${a.toString(36)}${b.toString(36)}`.slice(0, 12);
+}
+
+/**
+ * Identifies whether a v1 challenge seed originates from an Endless run (`generateRunSeed()` ->
+ * pure lowercase base-36 `[0-9a-z]{3,16}`) vs a Daily (`daily-YYYY-MM-DD`) or legacy hyphenated seed.
+ * Preserves 100% v1 wire & signature compatibility without adding new wire fields.
+ */
+export function isEndlessCourseSeed(seed: string): boolean {
+  return /^[0-9a-z]{3,16}$/.test(seed);
 }
 
 /** Downsamples long ghost timelines evenly while always keeping start & peak points */
@@ -141,7 +167,7 @@ export type ChallengeParseResult =
  * Rejects tampered payloads so manipulated data can never launch or affect rankings.
  */
 export function decodeChallengeToken(token: string): ChallengeParseResult {
-  if (!token || token.length > 6000) {
+  if (typeof token !== 'string' || !token || token.length > MAX_TOKEN_LENGTH) {
     return { ok: false, reason: 'Invalid challenge link length' };
   }
   const jsonText = fromBase64Url(token);
@@ -149,12 +175,17 @@ export function decodeChallengeToken(token: string): ChallengeParseResult {
     return { ok: false, reason: 'Malformed challenge link encoding' };
   }
 
-  let parsed: Partial<WireChallengePayload>;
+  let parsedRaw: unknown;
   try {
-    parsed = JSON.parse(jsonText) as Partial<WireChallengePayload>;
+    parsedRaw = JSON.parse(jsonText);
   } catch {
     return { ok: false, reason: 'Corrupted challenge payload' };
   }
+
+  if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
+    return { ok: false, reason: 'Corrupted challenge payload' };
+  }
+  const parsed = parsedRaw as Partial<WireChallengePayload>;
 
   if (parsed.v !== CHALLENGE_VERSION) {
     return { ok: false, reason: 'Unsupported challenge version' };
@@ -261,18 +292,106 @@ export function decodeChallengeToken(token: string): ChallengeParseResult {
   };
 }
 
-/** Builds a web shareable URL (/challenge/<token> matching Android App Links) and a native deep link URL */
+/**
+ * Builds the canonical public web share URL (/challenge/<token> on https://orbit-snap-nine.vercel.app)
+ * and native deep link URL. Never uses localhost, preview hosts, or window.location.origin.
+ */
 export function buildChallengeUrls(
   token: string,
-  baseOrigin?: string
+  _ignoredOrigin?: string
 ): { webUrl: string; deepLinkUrl: string } {
-  const origin =
-    baseOrigin && /^https?:\/\//i.test(baseOrigin)
-      ? baseOrigin.replace(/\/+$/, '')
-      : CHALLENGE_WEB_ORIGIN;
+  const encoded = encodeURIComponent(token);
   return {
-    webUrl: `${origin}/challenge/${encodeURIComponent(token)}`,
-    deepLinkUrl: `${CHALLENGE_APP_SCHEME}://challenge/${encodeURIComponent(token)}`,
+    webUrl: `${CHALLENGE_WEB_ORIGIN}/challenge/${encoded}`,
+    deepLinkUrl: `${CHALLENGE_APP_SCHEME}://challenge/${encoded}`,
+  };
+}
+
+export interface ChallengeInvitationContent {
+  title: string;
+  /** Concise invitation body WITHOUT the URL (for Web Share API when `url` is passed separately) */
+  text: string;
+  /** Canonical public https://orbit-snap-nine.vercel.app/challenge/<token> URL (never trimmed) */
+  url: string;
+  /** Complete share text containing the invitation and exactly ONE intact canonical challenge URL */
+  clipboardText: string;
+}
+
+/**
+ * Formats a concise, compelling Ghost Challenge invitation with sanitized nickname (never emails/IDs),
+ * score, round, beat-my-ghost call-to-action, and exactly one intact canonical /challenge/<token> URL.
+ */
+export function formatChallengeInvitation(input: {
+  token: string;
+  challengerName?: string;
+  score: number;
+  round: number;
+  counterToName?: string;
+}): ChallengeInvitationContent {
+  const { webUrl } = buildChallengeUrls(input.token);
+  const safeScore = Math.max(0, Math.floor(input.score));
+  const safeRound = Math.max(1, Math.floor(input.round));
+  const sanitized = sanitizeChallengerName(input.challengerName);
+  const hasPersonalName =
+    sanitized !== 'RIVAL' && sanitized.toUpperCase() !== 'FRIEND' && sanitized.toUpperCase() !== 'GUEST';
+  const counterTarget = input.counterToName ? sanitizeChallengerName(input.counterToName) : null;
+
+  const headline = counterTarget
+    ? hasPersonalName
+      ? `⚔️ ${sanitized} answered ${counterTarget}'s Orbit Snap challenge with ${safeScore} (Round ${safeRound})!`
+      : `⚔️ I answered ${counterTarget}'s Orbit Snap challenge with ${safeScore} (Round ${safeRound})!`
+    : hasPersonalName
+      ? `⚔️ ${sanitized} scored ${safeScore} (Round ${safeRound}) in Orbit Snap!`
+      : `⚔️ I scored ${safeScore} (Round ${safeRound}) in Orbit Snap!`;
+
+  const bodyText = `${headline}\nBeat my ghost on the exact same orbits:`;
+  return {
+    title: hasPersonalName
+      ? `Orbit Snap Ghost Challenge • ${sanitized} (${safeScore} pts)`
+      : `Orbit Snap Ghost Challenge (${safeScore} pts)`,
+    text: bodyText,
+    url: webUrl,
+    clipboardText: `${bodyText}\n${webUrl}`,
+  };
+}
+
+export function getChallengeTargetRound(challenge: Pick<ChallengeData, 'targetScore'>): number {
+  return Math.max(1, Math.floor(Math.max(0, challenge.targetScore) / 10) + 1);
+}
+
+export function formatChallengeResultGap(
+  score: number,
+  challenge: Pick<ChallengeData, 'challengerName' | 'targetScore'>
+): {
+  outcome: 'win' | 'tie' | 'loss';
+  title: string;
+  gapText: string;
+  scoreLine: string;
+} {
+  const diff = score - challenge.targetScore;
+  const absDiff = Math.abs(diff);
+  const unit = absDiff === 1 ? 'PT' : 'PTS';
+  if (diff > 0) {
+    return {
+      outcome: 'win',
+      title: `🏆 YOU BEAT ${challenge.challengerName}!`,
+      gapText: `WON BY +${absDiff} ${unit}`,
+      scoreLine: `YOU ${score}  •  ${challenge.challengerName} ${challenge.targetScore}  •  +${absDiff} ${unit}`,
+    };
+  }
+  if (diff === 0) {
+    return {
+      outcome: 'tie',
+      title: `🤝 TIED WITH ${challenge.challengerName}!`,
+      gapText: `TIED AT ${score}`,
+      scoreLine: `YOU ${score}  •  ${challenge.challengerName} ${challenge.targetScore}  •  EVEN`,
+    };
+  }
+  return {
+    outcome: 'loss',
+    title: `⚔️ ${challenge.challengerName} HELD THE LEAD`,
+    gapText: `${absDiff} ${unit} SHORT OF ${challenge.challengerName}`,
+    scoreLine: `YOU ${score}  •  ${challenge.challengerName} ${challenge.targetScore}  •  -${absDiff} ${unit}`,
   };
 }
 
@@ -281,9 +400,13 @@ export function buildChallengeUrls(
  * - Web query param: https://.../?challenge=<token>
  * - App Link path:   https://.../challenge/<token>
  * - Native scheme:   orbitsnap://challenge/<token>
+ * Preserves long valid tokens (e.g. ~3800-char 350-ring runs) intact with zero trimming,
+ * while rejecting oversize (>8192 char) or malformed percent-encoded inputs gracefully.
  */
 export function extractChallengeTokenFromUrl(rawUrl: string): string | null {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  if (!rawUrl || typeof rawUrl !== 'string' || rawUrl.length > MAX_INPUT_URL_LENGTH) {
+    return null;
+  }
   try {
     const parsed = new URL(rawUrl, CHALLENGE_WEB_ORIGIN);
     const queryToken = parsed.searchParams.get('challenge');

@@ -3,10 +3,14 @@ import { SimulatedRewardedAdController, type SimulatedAdPlacement } from './game
 import { GameplayAnalytics } from './game/analytics';
 import { SoundEngine } from './game/audio';
 import {
-  buildChallengeUrls,
+  CANONICAL_PUBLIC_URL,
   decodeChallengeToken,
   encodeChallengeToken,
   extractChallengeTokenFromUrl,
+  formatChallengeInvitation,
+  formatChallengeResultGap,
+  getChallengeTargetRound,
+  sanitizeChallengerName,
 } from './game/challenge';
 import { OPTIONAL_COUNTRIES } from './game/cloudConfig';
 import { CloudBackupManager, FirebaseConfigGatedAdapter } from './game/cloudSync';
@@ -59,6 +63,7 @@ import {
   shouldShowFirstLaunchWelcome,
 } from './game/welcomeFlow';
 import type {
+  ChallengeData,
   FailReason,
   GameSnapshot,
   LeaderboardEntry,
@@ -310,6 +315,14 @@ const progressAurasList = mustGet<HTMLDivElement>('progress-auras-list');
 const progressBadgesList = mustGet<HTMLDivElement>('progress-badges-list');
 const challengeBtn = mustGet<HTMLButtonElement>('challenge-btn');
 const challengeFairnessNote = mustGet<HTMLParagraphElement>('challenge-fairness-note');
+const challengeInviteOverlay = mustGet<HTMLElement>('challenge-invite-overlay');
+const challengeInviteTitle = mustGet<HTMLHeadingElement>('challenge-invite-title');
+const challengeInviteScore = mustGet<HTMLElement>('challenge-invite-score');
+const challengeInviteRound = mustGet<HTMLElement>('challenge-invite-round');
+const challengeInviteRings = mustGet<HTMLElement>('challenge-invite-rings');
+const challengeInviteActiveNote = mustGet<HTMLParagraphElement>('challenge-invite-active-note');
+const challengeInviteRaceBtn = mustGet<HTMLButtonElement>('challenge-invite-race-btn');
+const challengeInviteDismissBtn = mustGet<HTMLButtonElement>('challenge-invite-dismiss-btn');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
 const gameoverTop3Btn = mustGet<HTMLButtonElement>('gameover-top3-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
@@ -458,8 +471,19 @@ const MEDAL_LABELS: Record<Exclude<MedalTier, 'none'>, string> = {
   prism: 'PRISM MEDAL',
 };
 
+let challengeInviteOpen = false;
+let activeInviteChallenge: ChallengeData | null = null;
+let pendingChallengeInvite: ChallengeData | null = null;
+let challengeInvitePausedActiveRun = false;
+
 function isAnyModalOpen(): boolean {
-  return activeModal !== 'none' || simAdOpen || syncConflictOpen || welcomeOpen;
+  return (
+    activeModal !== 'none' ||
+    simAdOpen ||
+    syncConflictOpen ||
+    welcomeOpen ||
+    challengeInviteOpen
+  );
 }
 
 const cloudManager = new CloudBackupManager({
@@ -512,11 +536,61 @@ function showSettingsToast(message: string, isWarn = false): void {
   settingsToastTimeout = window.setTimeout(() => settingsToast.classList.add('hidden'), 2400);
 }
 
+function openChallengeInvite(challenge: ChallengeData): void {
+  // Preserve incoming challenge cleanly across first-launch Welcome without dropping or overlapping it
+  if (welcomeOpen) {
+    pendingChallengeInvite = challenge;
+    return;
+  }
+
+  activeInviteChallenge = challenge;
+  const activeRunInProgress = engine.phase === 'playing';
+  challengeInvitePausedActiveRun = activeRunInProgress;
+  if (activeRunInProgress && !engine.paused) {
+    engine.pause();
+  }
+
+  setActiveModal('none');
+  challengeInviteTitle.textContent = `RACE ${challenge.challengerName.toUpperCase()}'S GHOST`;
+  challengeInviteScore.textContent = String(challenge.targetScore);
+  challengeInviteRound.textContent = `R${getChallengeTargetRound(challenge)}`;
+  challengeInviteRings.textContent = String(challenge.targetMaxRing);
+
+  if (activeRunInProgress) {
+    challengeInviteActiveNote.textContent = `Your current run (Score ${engine.score}) is paused. Starting this race will end it.`;
+    challengeInviteActiveNote.classList.remove('hidden');
+    challengeInviteDismissBtn.textContent = 'KEEP CURRENT RUN';
+  } else {
+    challengeInviteActiveNote.classList.add('hidden');
+    challengeInviteDismissBtn.textContent = 'NOT NOW';
+  }
+
+  challengeInviteOpen = true;
+  challengeInviteOverlay.classList.remove('hidden');
+}
+
+function dismissChallengeInvite(): void {
+  challengeInviteOpen = false;
+  activeInviteChallenge = null;
+  challengeInvitePausedActiveRun = false;
+  challengeInviteOverlay.classList.add('hidden');
+  if (engine.phase === 'title') {
+    armTitlePlayGuard(320);
+  }
+}
+
 function setWelcomeVisible(show: boolean): void {
   welcomeOpen = show;
   welcomeOverlay.classList.toggle('hidden', !show);
-  if (!show && engine.phase === 'title') {
-    armTitlePlayGuard(350);
+  if (!show) {
+    if (engine.phase === 'title') {
+      armTitlePlayGuard(350);
+    }
+    if (pendingChallengeInvite) {
+      const queued = pendingChallengeInvite;
+      pendingChallengeInvite = null;
+      openChallengeInvite(queued);
+    }
   }
 }
 
@@ -2427,21 +2501,19 @@ function syncUI(snap: GameSnapshot): void {
     // Challenge outcome banner & ghost fairness protection
     const canShareFairGhost = snap.score > 0 && !snap.runAssisted && snap.revivesUsed === 0;
     if (snap.mode === 'challenge' && snap.challenge && snap.challengeOutcome) {
+      const gap = formatChallengeResultGap(snap.score, snap.challenge);
       challengeResultBanner.classList.remove('hidden', 'win', 'tie');
-      if (snap.challengeOutcome === 'win') {
+      if (gap.outcome === 'win') {
         challengeResultBanner.classList.add('win');
-        challengeResultTitle.textContent = `🏆 YOU BEAT ${snap.challenge.challengerName}!`;
-      } else if (snap.challengeOutcome === 'tie') {
+      } else if (gap.outcome === 'tie') {
         challengeResultBanner.classList.add('tie');
-        challengeResultTitle.textContent = `🤝 TIED WITH ${snap.challenge.challengerName}!`;
-      } else {
-        challengeResultTitle.textContent = `⚔️ ${snap.challenge.challengerName} HELD THE LEAD`;
       }
-      challengeResultScores.textContent = `YOU ${snap.score}  •  ${snap.challenge.challengerName} ${snap.challenge.targetScore}`;
+      challengeResultTitle.textContent = gap.title;
+      challengeResultScores.textContent = gap.scoreLine;
       newBestTag.classList.add('hidden');
       retryBtn.textContent = 'REMATCH RIVAL';
       menuBtn.textContent = 'EXIT CHALLENGE';
-      challengeBtn.textContent = '⚔️ SEND COUNTER-CHALLENGE';
+      challengeBtn.textContent = '⚔️ CHALLENGE BACK (SAME COURSE)';
       challengeBtn.disabled = false;
       challengeBtn.classList.toggle('hidden', snap.score <= 0);
       challengeFairnessNote.classList.add('hidden');
@@ -2547,11 +2619,28 @@ function handleIncomingChallenge(
   const trimmed = rawInput.trim();
   if (!trimmed) return { ok: false };
 
+  const looksLikeChallengeUrl =
+    /[?&]challenge=/i.test(trimmed) ||
+    /\/challenge\//i.test(trimmed) ||
+    /^orbitsnap:\/\/challenge/i.test(trimmed);
+
   let token = extractChallengeTokenFromUrl(trimmed);
-  if (!token && source === 'manual' && /^[A-Za-z0-9_-]{20,}$/.test(trimmed)) {
+  if (!token && source === 'manual' && /^[A-Za-z0-9_-]{20,6000}$/.test(trimmed)) {
     token = trimmed;
   }
-  if (!token) return { ok: false, message: 'No valid challenge link or code found.' };
+  if (!token) {
+    if (looksLikeChallengeUrl || source === 'manual') {
+      analytics.trackChallengeOpened({ valid: false, source });
+      const msg =
+        trimmed.length > 8192
+          ? 'Invalid challenge link: link is too long.'
+          : 'No valid challenge link or code found.';
+      if (source === 'manual') showChallengeModalToast(msg, true);
+      else showGlobalToast(msg, true);
+      return { ok: false, message: msg };
+    }
+    return { ok: false };
+  }
 
   const decoded = decodeChallengeToken(token);
   if (!decoded.ok) {
@@ -2562,20 +2651,32 @@ function handleIncomingChallenge(
     return { ok: false, message: msg };
   }
 
+  // Clean web URL query/path after safely capturing the challenge so refreshes/shares never leak stale tokens
+  if (
+    source === 'url' &&
+    typeof window !== 'undefined' &&
+    /^https?:$/i.test(window.location.protocol) &&
+    looksLikeChallengeUrl
+  ) {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('challenge');
+      const cleanPath = cleanUrl.pathname.replace(/\/challenge\/[^/?#]+/i, '') || '/';
+      const cleanSearch = cleanUrl.searchParams.toString();
+      const targetUrl = `${cleanPath}${cleanSearch ? `?${cleanSearch}` : ''}`;
+      window.history.replaceState(null, '', targetUrl);
+    } catch {
+      // Ignore history API restrictions
+    }
+  }
+
   analytics.trackChallengeOpened({
     valid: true,
     source,
     challengeId: decoded.data.id,
     targetScore: decoded.data.targetScore,
   });
-  setActiveModal('none');
-  trackedCurrentRun = false;
-  trackedRunEndThisRun = false;
-  runStartedFromRetry = false;
-  engine.startChallenge(decoded.data, 'title');
-  showGlobalToast(
-    `Challenge loaded: Beat ${decoded.data.challengerName}'s ${decoded.data.targetScore}!`
-  );
+  openChallengeInvite(decoded.data);
   return { ok: true };
 }
 
@@ -3337,6 +3438,41 @@ challengeLoadBtn.addEventListener('click', (e) => {
   }
 });
 
+// Incoming Ghost Challenge Invitation handlers (explicit RACE GHOST action; preserves paused active runs)
+challengeInviteOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+challengeInviteOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (e.target === challengeInviteOverlay) {
+    dismissChallengeInvite();
+  }
+});
+
+challengeInviteRaceBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+challengeInviteRaceBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const invite = activeInviteChallenge;
+  if (!invite) {
+    dismissChallengeInvite();
+    return;
+  }
+  sound.unlock();
+  dismissChallengeInvite();
+  trackedCurrentRun = false;
+  trackedRunEndThisRun = false;
+  runStartedFromRetry = false;
+  engine.startChallenge(invite, 'playing');
+});
+
+challengeInviteDismissBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+challengeInviteDismissBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const keptActiveRun = challengeInvitePausedActiveRun;
+  dismissChallengeInvite();
+  if (keptActiveRun) {
+    showGlobalToast('Current run kept — tap resume when ready.');
+  }
+});
+
 // Analytics Dashboard handlers
 analyticsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 analyticsBtn.addEventListener('click', (e) => {
@@ -3564,33 +3700,36 @@ menuBtn.addEventListener('click', (e) => {
   }
 });
 
-// Challenge a Friend with Ghost button (honest share/copy/cancel/error feedback + assisted-run protection)
+// Challenge a Friend with Ghost button (canonical public URL only; zero localhost/preview leakage; full intact token)
 challengeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 challengeBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const snap = engine.getSnapshot();
-  if (snap.runAssisted) {
+  if (snap.runAssisted || snap.revivesUsed > 0) {
     showShareFeedback('Ghost links require an unassisted run.', 'warn');
     return;
   }
+  const safeName = sanitizeChallengerName(engine.stats.guestNickname);
   const token = encodeChallengeToken({
     seed: snap.runSeed,
-    challengerName: engine.stats.guestNickname || 'FRIEND',
+    challengerName: safeName,
     score: snap.score,
     timeline: engine.runGhostTimeline,
   });
-  const origin =
-    window.location.origin && /^https?:\/\//i.test(window.location.origin)
-      ? window.location.origin
-      : undefined;
-  const { webUrl } = buildChallengeUrls(token, origin);
-  const message = `⚔️ Beat my Orbit Snap ghost!\nScore: ${snap.score} (Round ${snap.tier + 1})\nSame orbits, live ghost race:\n${webUrl}`;
+  const invitation = formatChallengeInvitation({
+    token,
+    challengerName: safeName,
+    score: snap.score,
+    round: snap.tier + 1,
+    counterToName: snap.mode === 'challenge' ? snap.challenge?.challengerName : undefined,
+  });
 
   const result = await deliverShareOrCopy({
-    title: `Orbit Snap Ghost Challenge (${snap.score} pts)`,
-    text: `Beat my Orbit Snap score of ${snap.score} on the exact same course!`,
-    url: webUrl,
-    clipboardText: message,
+    title: invitation.title,
+    text: invitation.text,
+    url: invitation.url,
+    dialogTitle: 'Challenge a Friend',
+    clipboardText: invitation.clipboardText,
     copiedMessage: 'Ghost challenge link copied!',
     sharedMessage: 'Ghost challenge shared!',
   });
@@ -3602,20 +3741,24 @@ challengeBtn.addEventListener('click', async (e) => {
   );
 });
 
-// Share Score Wordle card button (honest share/copy/cancel/error feedback)
+// Share Score Wordle card button (canonical public URL only; never window.location.href or localhost)
 shareBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 shareBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const snap = engine.getSnapshot();
-  const text = formatShareCard(snap);
+  const cardWithUrl = formatShareCard(snap);
+  const shareTextOnly = cardWithUrl.endsWith(`\n\n${CANONICAL_PUBLIC_URL}`)
+    ? cardWithUrl.slice(0, -(`\n\n${CANONICAL_PUBLIC_URL}`).length)
+    : cardWithUrl;
   const title =
     snap.mode === 'daily' ? `Orbit Snap Daily ${snap.dailyDate}` : 'Orbit Snap';
 
   const result = await deliverShareOrCopy({
     title,
-    text,
-    url: window.location.href,
-    clipboardText: text,
+    text: shareTextOnly,
+    url: CANONICAL_PUBLIC_URL,
+    dialogTitle: 'Share Orbit Snap Score',
+    clipboardText: cardWithUrl,
     copiedMessage: 'Share card copied!',
     sharedMessage: 'Score shared!',
   });
@@ -3666,6 +3809,11 @@ window.addEventListener('keydown', (e) => {
       const sid = simAdSessionId;
       closeSimulatedAdModal();
       if (sid) simAds.cancel(sid);
+      return;
+    }
+    if (challengeInviteOpen) {
+      e.preventDefault();
+      dismissChallengeInvite();
       return;
     }
     if (isAnyModalOpen()) {
@@ -3770,6 +3918,24 @@ window.addEventListener('pagehide', () => {
   analytics.flushSession();
 });
 
+// Initial UI sync
+syncAudioIcons();
+syncUI(engine.getSnapshot());
+renderCloudPanel();
+renderSettingsCloudSection();
+
+// First-launch Welcome on Firebase-configured native Android ONLY (unconfigured web remains instant guest).
+// Evaluated BEFORE deep-link/URL parsing so incoming cold-launch challenge links queue cleanly behind Welcome.
+if (
+  shouldShowFirstLaunchWelcome({
+    cloudConfigured: cloudAdapter.isConfigured(),
+    isNativePlatform: isNativeApp(),
+    welcomeChoiceCompleted: engine.stats.welcomeChoiceCompleted,
+  })
+) {
+  setWelcomeVisible(true);
+}
+
 initNativeBridge({
   onBackground: handleAppBackground,
   onForeground: handleAppForeground,
@@ -3791,6 +3957,10 @@ initNativeBridge({
       const sid = simAdSessionId;
       closeSimulatedAdModal();
       if (sid) simAds.cancel(sid);
+      return true;
+    }
+    if (challengeInviteOpen) {
+      dismissChallengeInvite();
       return true;
     }
     if (isAnyModalOpen()) {
@@ -3820,23 +3990,6 @@ initNativeBridge({
 handleIncomingChallenge(window.location.href, 'url');
 if (new URLSearchParams(window.location.search).get('analytics') === '1') {
   setActiveModal('analytics');
-}
-
-// Initial UI sync
-syncAudioIcons();
-syncUI(engine.getSnapshot());
-renderCloudPanel();
-renderSettingsCloudSection();
-
-// First-launch Welcome on Firebase-configured native Android ONLY (unconfigured web remains instant guest)
-if (
-  shouldShowFirstLaunchWelcome({
-    cloudConfigured: cloudAdapter.isConfigured(),
-    isNativePlatform: isNativeApp(),
-    welcomeChoiceCompleted: engine.stats.welcomeChoiceCompleted,
-  })
-) {
-  setWelcomeVisible(true);
 }
 
 // Register PWA Service Worker in production web builds (skip inside Capacitor native shell)

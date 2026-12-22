@@ -56,7 +56,7 @@ import {
   isOrbPermanentlyUnlocked,
   isTrailPermanentlyUnlocked,
 } from './cosmetics';
-import { generateRunSeed } from './challenge';
+import { generateRunSeed, isEndlessCourseSeed } from './challenge';
 import {
   clamp,
   closestPointOnSegment,
@@ -1093,6 +1093,21 @@ export class OrbitSnapEngine {
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
   }
 
+  /**
+   * Determines whether ring generation uses the jump-based Endless curve.
+   * Endless and Daily keep their frozen originals; Friend Challenge mirrors its
+   * source course via the original seed pattern (`isEndlessCourseSeed`: pure base-36
+   * Endless seed -> Endless curve; `daily-...` or legacy hyphenated seed -> Daily curve),
+   * while preserving neutral perks, no Chrono Crystals, no Free Save, and no revives.
+   */
+  private usesEndlessCourseCurve(): boolean {
+    if (this.mode === 'endless') return true;
+    if (this.mode === 'challenge' && this.activeChallenge) {
+      return isEndlessCourseSeed(this.activeChallenge.seed);
+    }
+    return false;
+  }
+
   public getActivePerks(): SkinPerks {
     // Keep Daily Challenge & Friend Challenges 100% skin-neutral for fair competition
     if (this.mode === 'daily' || this.mode === 'challenge') return BASE_NEUTRAL_PERKS;
@@ -1274,7 +1289,7 @@ export class OrbitSnapEngine {
     this.resumeGuardTimer = 0;
 
     const startDiff =
-      this.mode === 'endless' ? getEndlessJumpDifficulty(0) : getDifficultyForIndex(0, 0);
+      this.usesEndlessCourseCurve() ? getEndlessJumpDifficulty(0) : getDifficultyForIndex(0, 0);
     const startRing: Ring = {
       id: this.nextRingId++,
       index: 0,
@@ -1418,7 +1433,7 @@ export class OrbitSnapEngine {
       this.nextRingId++,
       this.rng,
       this.score,
-      this.mode === 'endless'
+      this.usesEndlessCourseCurve()
     );
     this.rings.push(generated.ring);
     if (generated.shard) this.shards.push(generated.shard);
@@ -2514,7 +2529,7 @@ export class OrbitSnapEngine {
       this.stats.shards += 1;
       this.stats.lifetimeShardsCollected += 1;
       if (this.persist) saveStats(this.stats);
-      if (this.mode !== 'endless') {
+      if (!this.usesEndlessCourseCurve()) {
         for (let i = this.currentRingIndex + 1; i < this.rings.length; i++) {
           const forceSpecial = this.tier === 2 && i === this.currentRingIndex + 1;
           upgradeRingForScore(this.rings[i], this.score, this.rng, forceSpecial);
@@ -3106,19 +3121,19 @@ export class OrbitSnapEngine {
 
     for (let i = 0; i < scaledCount; i++) {
       const angle = hasBias
-        ? baseAngle + (this.rng() - 0.5) * spread * 2
-        : this.rng() * Math.PI * 2;
-      const speed = lerp(minSpeed, maxSpeed, this.rng());
+        ? baseAngle + (this.baseRng() - 0.5) * spread * 2
+        : this.baseRng() * Math.PI * 2;
+      const speed = lerp(minSpeed, maxSpeed, this.baseRng());
       this.particles.push({
         x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        size: 1.8 + this.rng() * 3.4,
+        size: 1.8 + this.baseRng() * 3.4,
         color,
         alpha: 1,
         age: 0,
-        maxAge: 0.32 + this.rng() * 0.38,
+        maxAge: 0.32 + this.baseRng() * 0.38,
         drag: 3.4,
       });
     }

@@ -635,6 +635,55 @@
         </div>
       </section>
 
+      <!-- Incoming Ghost Challenge Invitation Modal (Explicit RACE GHOST action; no auto-start or silent run discard) -->
+      <section
+        id="challenge-invite-overlay"
+        class="overlay challenge-invite-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ghost Challenge Invitation"
+      >
+        <div class="challenge-invite-card">
+          <div class="invite-header-row">
+            <span class="invite-eyebrow">GHOST CHALLENGE</span>
+            <span class="privacy-chip">FAIR SEED</span>
+          </div>
+
+          <h2 id="challenge-invite-title" class="invite-title">RACE RIVAL'S GHOST</h2>
+          <p class="invite-subtitle">
+            Same seeded orbits &bull; Live rival ghost &bull; Equal baseline physics
+          </p>
+
+          <div class="invite-stat-grid">
+            <div class="invite-stat-box">
+              <span class="invite-stat-label">TARGET</span>
+              <strong id="challenge-invite-score" class="invite-stat-val">0</strong>
+            </div>
+            <div class="invite-stat-box">
+              <span class="invite-stat-label">ROUND</span>
+              <strong id="challenge-invite-round" class="invite-stat-val">R1</strong>
+            </div>
+            <div class="invite-stat-box">
+              <span class="invite-stat-label">ORBITS</span>
+              <strong id="challenge-invite-rings" class="invite-stat-val">0</strong>
+            </div>
+          </div>
+
+          <p id="challenge-invite-active-note" class="invite-active-note hidden">
+            Your current run is paused. Starting this race will end it.
+          </p>
+
+          <div class="invite-actions">
+            <button id="challenge-invite-race-btn" class="primary-btn invite-race-btn" type="button">
+              ⚔️ RACE GHOST
+            </button>
+            <button id="challenge-invite-dismiss-btn" class="secondary-btn invite-dismiss-btn" type="button">
+              NOT NOW
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- Privacy-First Gameplay Analytics Dashboard Modal -->
       <section
         id="analytics-overlay"
@@ -1004,7 +1053,7 @@
             </div>
           </div>
 
-          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.2</p>
+          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.3</p>
         </div>
       </section>
 

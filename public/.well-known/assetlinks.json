@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.orbitsnap.game.alpha15test",
+      "sha256_cert_fingerprints": [
+        "73:EE:47:CE:5D:27:4F:6E:59:99:5D:55:B6:72:B7:EF:39:04:B9:12:AD:64:8D:F2:8B:66:CC:1C:89:61:38:51"
+      ]
+    }
+  }
+]
