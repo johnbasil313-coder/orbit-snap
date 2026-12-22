@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
+  <title>Orbit Snap — Alpha 1.7 Master Brand Emblem</title>
+  <defs>
+    <radialGradient id="bg-depth" cx="44%" cy="38%" r="74%">
+      <stop offset="0%" stop-color="#0E173B" />
+      <stop offset="52%" stop-color="#060A1D" />
+      <stop offset="100%" stop-color="#030510" />
+    </radialGradient>
+    <radialGradient id="glow-cyan-bg" cx="34%" cy="68%" r="48%">
+      <stop offset="0%" stop-color="#29F2FF" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#0C385E" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#050817" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glow-fuchsia-bg" cx="68%" cy="32%" r="46%">
+      <stop offset="0%" stop-color="#FF2ED8" stop-opacity="0.24" />
+      <stop offset="55%" stop-color="#4A0E49" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#050817" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="comet-grad" x1="365" y1="560" x2="538" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#29F2FF" stop-opacity="0.10" />
+      <stop offset="45%" stop-color="#29F2FF" stop-opacity="0.88" />
+      <stop offset="85%" stop-color="#C0FCFF" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="orb-halo" cx="532" cy="502" r="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="38%" stop-color="#7AF7FF" stop-opacity="0.92" />
+      <stop offset="70%" stop-color="#29F2FF" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#29F2FF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="target-core-glow" cx="672" cy="388" r="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE6FC" stop-opacity="1" />
+      <stop offset="45%" stop-color="#FF47DF" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#FF2ED8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- LAYER 1: Full-bleed ink-navy background -->
+  <g id="layer-background">
+    <rect width="1080" height="1080" fill="url(#bg-depth)" />
+    <rect width="1080" height="1080" fill="url(#glow-cyan-bg)" />
+    <rect width="1080" height="1080" fill="url(#glow-fuchsia-bg)" />
+  </g>
+
+  <!-- LAYER 2: Adaptive Safe-Zone Foreground Emblem (strictly inside 660x660 center circle, r <= 330) -->
+  <g id="layer-foreground">
+    <!-- Lower-left luminous cyan origin orbit (center 410,670 r=118, 285-deg ring with clean upper-right launch opening) -->
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#29F2FF" stroke-width="84" stroke-linecap="round" opacity="0.22" />
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#29F2FF" stroke-width="46" stroke-linecap="round" />
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#C8FDFF" stroke-width="16" stroke-linecap="round" opacity="0.78" />
+
+    <!-- Upper-right vivid fuchsia target ring (center 672,388 r=98) + glowing bullseye -->
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FF2ED8" stroke-width="82" opacity="0.24" />
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FF2ED8" stroke-width="44" />
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FFACFA" stroke-width="15" opacity="0.74" />
+    <circle cx="672" cy="388" r="58" fill="url(#target-core-glow)" />
+    <circle cx="672" cy="388" r="31" fill="#FFE6FC" />
+
+    <!-- Tapered diagonal comet trail launching tangentially off the cyan orbit toward the fuchsia target -->
+    <path d="M 340 578 Q 442 560 552 528 L 516 474 Q 428 532 334 568 Z" fill="url(#comet-grad)" />
+
+    <!-- Hero bright white moving orb (center 532,502) — crisp separation before snapping into fuchsia target -->
+    <circle cx="532" cy="502" r="106" fill="url(#orb-halo)" />
+    <circle cx="532" cy="502" r="54" fill="#52F6FF" />
+    <circle cx="532" cy="502" r="43" fill="#FFFFFF" />
+  </g>
+</svg>

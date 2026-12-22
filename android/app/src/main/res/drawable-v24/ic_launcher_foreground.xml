@@ -6,78 +6,85 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Origin neon cyan orbit halo (bottom-left, centered at 40,68 r=16) -->
     <path
-        android:pathData="M40,52 A16,16 0 1,0 40,84 A16,16 0 1,0 40,52 Z"
-        android:strokeColor="#3A38F2FF"
-        android:strokeWidth="6.4" />
+        android:pathData="M52.6,65.0 A11.8,11.8 0 1,1 39.0,55.4"
+        android:strokeColor="#3829F2FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="8.4" />
     <path
-        android:pathData="M40,52 A16,16 0 1,0 40,84 A16,16 0 1,0 40,52 Z"
-        android:strokeColor="#38F2FF"
-        android:strokeWidth="2.8" />
+        android:pathData="M52.6,65.0 A11.8,11.8 0 1,1 39.0,55.4"
+        android:strokeColor="#29F2FF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.6" />
     <path
-        android:fillColor="#6638F2FF"
-        android:pathData="M37.5,68 A2.5,2.5 0 1,0 42.5,68 A2.5,2.5 0 1,0 37.5,68 Z" />
+        android:pathData="M52.6,65.0 A11.8,11.8 0 1,1 39.0,55.4"
+        android:strokeColor="#C8FDFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
 
-    <!-- Destination neon magenta target orbit (top-right, centered at 71,36 r=11.5) -->
     <path
-        android:pathData="M71,24.5 A11.5,11.5 0 1,0 71,47.5 A11.5,11.5 0 1,0 71,24.5 Z"
-        android:strokeColor="#44FF3EF2"
-        android:strokeWidth="5.8" />
+        android:pathData="M67.2,29.0 A9.8,9.8 0 1,0 67.2,48.6 A9.8,9.8 0 1,0 67.2,29.0 Z"
+        android:strokeColor="#3DFF2ED8"
+        android:strokeWidth="8.2" />
     <path
-        android:pathData="M71,24.5 A11.5,11.5 0 1,0 71,47.5 A11.5,11.5 0 1,0 71,24.5 Z"
-        android:strokeColor="#FF3EF2"
-        android:strokeWidth="2.6" />
+        android:pathData="M67.2,29.0 A9.8,9.8 0 1,0 67.2,48.6 A9.8,9.8 0 1,0 67.2,29.0 Z"
+        android:strokeColor="#FF2ED8"
+        android:strokeWidth="4.4" />
     <path
-        android:fillColor="#55FF3EF2"
-        android:pathData="M66.2,36 A4.8,4.8 0 1,0 75.8,36 A4.8,4.8 0 1,0 66.2,36 Z" />
+        android:pathData="M67.2,29.0 A9.8,9.8 0 1,0 67.2,48.6 A9.8,9.8 0 1,0 67.2,29.0 Z"
+        android:strokeColor="#BDFFACFA"
+        android:strokeWidth="1.5" />
+    <path android:pathData="M61.4,38.8 A5.8,5.8 0 1,0 73.0,38.8 A5.8,5.8 0 1,0 61.4,38.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="67.2"
+                android:centerY="38.8"
+                android:gradientRadius="5.8">
+                <item android:offset="0.0" android:color="#FFFFE6FC" />
+                <item android:offset="0.52" android:color="#B8FF47DF" />
+                <item android:offset="1.0" android:color="#00FF2ED8" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#FFD4FD"
-        android:pathData="M68.8,36 A2.2,2.2 0 1,0 73.2,36 A2.2,2.2 0 1,0 68.8,36 Z" />
+        android:fillColor="#FFE6FC"
+        android:pathData="M64.1,38.8 A3.1,3.1 0 1,0 70.3,38.8 A3.1,3.1 0 1,0 64.1,38.8 Z" />
 
-    <!-- Slingshot tangent escape trail -->
-    <path
-        android:pathData="M35.5,52.8 Q44,53.5 57.5,48.2 L60.2,51.2 Q45.5,58.4 33.5,55.2 Z">
+    <path android:pathData="M34.0,57.8 Q44.2,56.0 55.2,52.8 L51.6,47.4 Q42.8,53.2 33.4,56.8 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="34"
-                android:startY="55"
-                android:endX="61"
-                android:endY="48">
-                <item android:offset="0.0" android:color="#1538F2FF" />
-                <item android:offset="0.55" android:color="#CC38F2FF" />
+                android:startX="36.5"
+                android:startY="56"
+                android:endX="53.8"
+                android:endY="50">
+                <item android:offset="0.0" android:color="#1829F2FF" />
+                <item android:offset="0.45" android:color="#E029F2FF" />
+                <item android:offset="0.85" android:color="#FAC0FCFF" />
                 <item android:offset="1.0" android:color="#FFFFFFFF" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Forward trajectory spark beam towards magenta ring -->
-    <path
-        android:pathData="M61.5,46.5 L67.2,40.2"
-        android:strokeColor="#AAFF7EF7"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.6" />
-
-    <!-- Hero Cyan Orb -->
-    <path android:pathData="M48.5,49 A11,11 0 1,0 70.5,49 A11,11 0 1,0 48.5,49 Z">
+    <path android:pathData="M42.6,50.2 A10.6,10.6 0 1,0 63.8,50.2 A10.6,10.6 0 1,0 42.6,50.2 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="59.5"
-                android:centerY="49"
-                android:gradientRadius="11">
+                android:centerX="53.2"
+                android:centerY="50.2"
+                android:gradientRadius="10.6">
                 <item android:offset="0.0" android:color="#FFFFFFFF" />
-                <item android:offset="0.38" android:color="#EE38F2FF" />
-                <item android:offset="0.72" android:color="#5538F2FF" />
-                <item android:offset="1.0" android:color="#0038F2FF" />
+                <item android:offset="0.38" android:color="#EB7AF7FF" />
+                <item android:offset="0.70" android:color="#4729F2FF" />
+                <item android:offset="1.0" android:color="#0029F2FF" />
             </gradient>
         </aapt:attr>
     </path>
     <path
-        android:fillColor="#38F2FF"
-        android:pathData="M53.5,49 A6,6 0 1,0 65.5,49 A6,6 0 1,0 53.5,49 Z" />
+        android:fillColor="#52F6FF"
+        android:pathData="M47.8,50.2 A5.4,5.4 0 1,0 58.6,50.2 A5.4,5.4 0 1,0 47.8,50.2 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M55.8,49 A3.7,3.7 0 1,0 63.2,49 A3.7,3.7 0 1,0 55.8,49 Z" />
+        android:pathData="M48.9,50.2 A4.3,4.3 0 1,0 57.5,50.2 A4.3,4.3 0 1,0 48.9,50.2 Z" />
 </vector>

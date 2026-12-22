@@ -423,22 +423,22 @@ describe('Alpha 1.4–1.5 Phase 2: Endless Revive (74 Classic -> 110 Revived), C
     const runsMissionProgressAfterFirstFail =
       engine.stats.dailyMissions.missions.find((m) => m.kind === 'runs')?.progress ?? 0;
 
-    // Optional post-run shard doubling test? Hold off until final crash — first test Revive #1 (15 shards)
+    // Optional post-run shard doubling test? Hold off until final crash — first test Revive #1 (25 shards in Alpha 1.6)
     const rev1 = engine.reviveRun('shards');
     expect(rev1.ok).toBe(true);
     expect(rev1.revivesUsed).toBe(1);
-    expect(engine.stats.shards).toBe(shardsBeforeRun - 15);
+    expect(engine.stats.shards).toBe(shardsBeforeRun - REVIVE_SHARD_COSTS[0]);
     expect(engine.phase).toBe('playing');
     expect(engine.score).toBe(74);
     expect(engine.reviveCountdown).toBeCloseTo(REVIVE_COUNTDOWN_SECONDS, 2);
-    // Alpha 1.5.1: NO automatic first-jump protection shield after revival
+    // Alpha 1.5.1+: NO automatic first-jump protection shield after revival
     expect(engine.reviveJumpShield).toBe(false);
     expect(engine.getSnapshot().reviveShieldActive).toBe(false);
     expect(engine.feverShield).toBe(false);
 
     // Double-spend guard: calling reviveRun again while playing must fail without deducting shards
     expect(engine.reviveRun('shards').ok).toBe(false);
-    expect(engine.stats.shards).toBe(shardsBeforeRun - 15);
+    expect(engine.stats.shards).toBe(shardsBeforeRun - REVIVE_SHARD_COSTS[0]);
 
     // During 3s countdown, world stays frozen and taps are ignored
     const angleBeforeCountdown = engine.orb.angle;
@@ -599,7 +599,7 @@ describe('Alpha 1.4–1.5 Phase 2: Endless Revive (74 Classic -> 110 Revived), C
       expect(engine.reviveCountdown).toBeCloseTo(REVIVE_COUNTDOWN_SECONDS, 2);
       expect(engine.reviveJumpShield).toBe(false);
       expect(engine.feverShield).toBe(false); // Prism shield MUST NOT be replenished!
-      expect(engine.stats.shards).toBe(payment === 'shards' ? 85 : 100);
+      expect(engine.stats.shards).toBe(payment === 'shards' ? 100 - REVIVE_SHARD_COSTS[0] : 100);
 
       // Finish 3s countdown, then miss IMMEDIATELY on the very next jump -> counts immediately!
       for (let s = 0; s < 65; s++) engine.update(0.05);
@@ -607,7 +607,7 @@ describe('Alpha 1.4–1.5 Phase 2: Endless Revive (74 Classic -> 110 Revived), C
       forceMissedCrash(engine);
       expect(engine.phase).toBe('gameover');
       expect(engine.canReviveCurrentRun()).toBe(true);
-      expect(engine.getNextReviveShardCost()).toBe(30);
+      expect(engine.getNextReviveShardCost()).toBe(REVIVE_SHARD_COSTS[1]);
 
       // Revive #2 (final): keeps score 35 & last safe orbit, NO jump shield, NO Prism shield replenish
       const r2 = engine.reviveRun(payment);
@@ -617,7 +617,9 @@ describe('Alpha 1.4–1.5 Phase 2: Endless Revive (74 Classic -> 110 Revived), C
       expect(engine.reviveCountdown).toBeCloseTo(REVIVE_COUNTDOWN_SECONDS, 2);
       expect(engine.reviveJumpShield).toBe(false);
       expect(engine.feverShield).toBe(false);
-      expect(engine.stats.shards).toBe(payment === 'shards' ? 55 : 100);
+      expect(engine.stats.shards).toBe(
+        payment === 'shards' ? 100 - REVIVE_SHARD_COSTS[0] - REVIVE_SHARD_COSTS[1] : 100
+      );
 
       // Finish 3s countdown, then miss IMMEDIATELY on the very next jump -> counts immediately & now ineligible!
       for (let s = 0; s < 65; s++) engine.update(0.05);

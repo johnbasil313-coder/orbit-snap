@@ -14,8 +14,9 @@ import type {
 export const ORB_RENTAL_COST = 10;
 export const ORB_RENTAL_RUNS = 3;
 export const AD_TRIAL_RUNS = 3;
-export const DAILY_AD_BONUS_SHARDS = 15;
-export const REVIVE_SHARD_COSTS: readonly [number, number] = [15, 30];
+export const DAILY_AD_BONUS_SHARDS = 8;
+export const MAX_DAILY_DOUBLE_SHARDS = 3;
+export const REVIVE_SHARD_COSTS: readonly [number, number] = [25, 50];
 export const MAX_REVIVES_PER_RUN = 2;
 export const REVIVE_COUNTDOWN_SECONDS = 3.0;
 

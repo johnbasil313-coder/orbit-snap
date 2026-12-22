@@ -1,0 +1,74 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isValidPrivateSavePayload(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+          'schemaVersion',
+          'ownerUid',
+          'profileId',
+          'revision',
+          'updatedAt',
+          'checksum',
+          'envelopeJson'
+        ])
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.profileId is string
+        && request.resource.data.profileId.size() >= 8
+        && request.resource.data.profileId.size() <= 40
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.revision <= 10000000
+        && request.resource.data.updatedAt is string
+        && request.resource.data.checksum is string
+        && request.resource.data.checksum.size() == 16
+        && request.resource.data.envelopeJson is string
+        && request.resource.data.envelopeJson.size() <= 65536;
+    }
+
+    function isValidLeaderboardBoardId(boardId) {
+      return boardId == 'classic_endless'
+        || boardId.matches('^daily_[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // 1. Private Player Cloud Save Backups — STRICT OWNER-ONLY + STALE-WRITE PROTECTION
+    // Zero cross-user reads/writes, zero collection listing, strict versioned schema validation,
+    // and strictly monotonic revision enforcement on update (prevents stale devices overwriting newer backups).
+    // `allow get` checks signed-in UID == path UID so first read of a missing save returns 404 cleanly.
+    match /playerSaves/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list: if false;
+
+      allow create: if isValidPrivateSavePayload(uid);
+
+      allow update: if isValidPrivateSavePayload(uid)
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.revision > resource.data.revision;
+
+      allow delete: if request.auth != null
+        && request.auth.uid == uid
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // 2. Competitive Global Top 10 Leaderboards — STRICTLY SEPARATE FROM UNTRUSTED CLIENT SAVES
+    // Public read-only for Classic Endless & UTC Daily Top 10 (capped at 10 per query to protect free-tier quota).
+    // ALL client writes (create, update, delete) are strictly DENIED; only a trusted server verifier
+    // using Admin credentials may write verified entries here.
+    match /leaderboards/{boardId}/entries/{entryId} {
+      allow get: if isValidLeaderboardBoardId(boardId);
+      allow list: if isValidLeaderboardBoardId(boardId)
+        && request.query.limit != null
+        && request.query.limit >= 1
+        && request.query.limit <= 10;
+      allow write: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

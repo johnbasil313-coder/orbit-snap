@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#050712" />
+    <meta name="theme-color" content="#050817" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Orbit Snap" />
@@ -22,7 +22,9 @@
     <meta property="og:type" content="website" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
-    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
     <title>Orbit Snap</title>
   </head>
   <body>
@@ -297,7 +299,7 @@
               ▶ WATCH AD &amp; CONTINUE (SIMULATED)
             </button>
             <button id="sc-shards-btn" class="sc-btn sc-btn-shards" type="button">
-              USE 15 SHARDS &amp; CONTINUE
+              USE 25 SHARDS &amp; CONTINUE
             </button>
             <button id="sc-retry-btn" class="sc-btn sc-btn-retry" type="button">
               TRY AGAIN (FREE)
@@ -440,10 +442,10 @@
           <div class="shop-daily-bonus-row">
             <div class="shop-daily-bonus-text">
               <strong>DAILY BONUS SHARDS</strong>
-              <span id="shop-daily-bonus-sub">+15 ◆ once/day via optional Simulated Ad</span>
+              <span id="shop-daily-bonus-sub">+8 ◆ once/day via optional Simulated Ad (1/1 left)</span>
             </div>
             <button id="shop-daily-bonus-btn" class="shop-action-btn ad-btn" type="button">
-              +15 ◆ SIM AD
+              +8 ◆ SIM AD (1/1)
             </button>
           </div>
 
@@ -498,51 +500,128 @@
         </div>
       </section>
 
-      <!-- Top 3 Local Records Modal (Endless + Separate Per-Date Daily + PB Cue Audio/Haptics Toggle) -->
+      <!-- Local Top 3 & Global Top 10 Records Modal (Local Top 3 Unchanged + Config-Gated Read-Only Global Top 10) -->
       <section
         id="records-overlay"
         class="overlay shop-overlay hidden"
         role="dialog"
         aria-modal="true"
-        aria-label="Top 3 Records"
+        aria-label="Records and Leaderboards"
       >
         <div class="shop-modal">
           <div class="shop-header">
             <div class="shop-title-wrap">
-              <h2 class="shop-title">TOP 3 RECORDS</h2>
-              <span class="privacy-chip">LOCAL SAVE</span>
+              <h2 id="records-modal-title" class="shop-title">TOP 3 RECORDS</h2>
+              <span id="records-scope-chip" class="privacy-chip">LOCAL SAVE</span>
             </div>
             <button id="records-close-btn" class="icon-btn shop-close-btn" type="button" aria-label="Close records">
               ✕
             </button>
           </div>
 
-          <div class="modal-tabs" role="tablist" aria-label="Leaderboard mode">
-            <button id="records-tab-endless" class="modal-tab active" type="button" role="tab" aria-selected="true">
-              CLASSIC
+          <div class="records-scope-tabs" role="tablist" aria-label="Records scope">
+            <button
+              id="records-scope-local"
+              class="modal-tab active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+            >
+              LOCAL TOP 3
             </button>
-            <button id="records-tab-revived" class="modal-tab" type="button" role="tab" aria-selected="false">
-              REVIVED
-            </button>
-            <button id="records-tab-daily" class="modal-tab" type="button" role="tab" aria-selected="false">
-              DAILY
+            <button
+              id="records-scope-global"
+              class="modal-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+            >
+              GLOBAL TOP 10
             </button>
           </div>
 
-          <div id="records-daily-date-row" class="records-date-row hidden">
-            <label for="records-date-select" class="records-date-label">DAILY DATE</label>
-            <select id="records-date-select" class="records-date-select"></select>
+          <div id="records-local-panel" class="records-panel">
+            <div class="modal-tabs" role="tablist" aria-label="Local leaderboard mode">
+              <button id="records-tab-endless" class="modal-tab active" type="button" role="tab" aria-selected="true">
+                CLASSIC
+              </button>
+              <button id="records-tab-revived" class="modal-tab" type="button" role="tab" aria-selected="false">
+                REVIVED
+              </button>
+              <button id="records-tab-daily" class="modal-tab" type="button" role="tab" aria-selected="false">
+                DAILY
+              </button>
+            </div>
+
+            <div id="records-daily-date-row" class="records-date-row hidden">
+              <label for="records-date-select" class="records-date-label">DAILY DATE</label>
+              <select id="records-date-select" class="records-date-select"></select>
+            </div>
+
+            <div class="shop-scroll">
+              <div id="records-list" class="records-list"></div>
+            </div>
+
+            <div class="pb-toggle-row">
+              <span class="analytics-toggle-label">PB chase cues sound &amp; haptics</span>
+              <button id="pb-cues-toggle-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
+                ON
+              </button>
+            </div>
           </div>
 
-          <div class="shop-scroll">
-            <div id="records-list" class="records-list"></div>
-          </div>
+          <div id="records-global-panel" class="records-panel hidden">
+            <div class="modal-tabs global-board-tabs" role="tablist" aria-label="Global Top 10 board">
+              <button
+                id="global-tab-classic"
+                class="modal-tab active"
+                type="button"
+                role="tab"
+                aria-selected="true"
+              >
+                CLASSIC ENDLESS
+              </button>
+              <button
+                id="global-tab-daily"
+                class="modal-tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+              >
+                UTC DAILY
+              </button>
+            </div>
 
-          <div class="pb-toggle-row">
-            <span class="analytics-toggle-label">PB chase cues sound &amp; haptics</span>
-            <button id="pb-cues-toggle-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
-              ON
-            </button>
+            <div class="global-board-meta">
+              <span id="global-board-label" class="global-board-label">CLASSIC ENDLESS &bull; VERIFIED TOP 10</span>
+              <button id="global-refresh-btn" class="global-refresh-btn" type="button" aria-label="Refresh Global Top 10">
+                ↻ REFRESH
+              </button>
+            </div>
+
+            <div class="global-optin-row">
+              <div class="global-optin-text">
+                <strong>PUBLIC RANKING OPT-IN</strong>
+                <span id="global-optin-desc">Private by default &bull; Never shares emails or internal IDs.</span>
+              </div>
+              <button
+                id="global-optin-btn"
+                class="shop-action-btn"
+                type="button"
+                aria-pressed="false"
+              >
+                PRIVATE
+              </button>
+            </div>
+
+            <div class="shop-scroll">
+              <div id="global-status-box" class="global-status-box"></div>
+              <div id="global-records-list" class="records-list"></div>
+            </div>
+
+            <p class="global-footnote">
+              Read-only verified boards &bull; Direct client writes denied &bull; Local Top 3 stays unchanged.
+            </p>
           </div>
         </div>
       </section>
@@ -702,10 +781,21 @@
                 SAVE
               </button>
             </div>
-            <p class="nickname-note">Saved locally only • Never sent to analytics • Shown on Friend Challenges</p>
+            <div class="profile-meta-row">
+              <label for="guest-country-select" class="sr-only">Optional country</label>
+              <select
+                id="guest-country-select"
+                class="country-select"
+                aria-label="Optional country"
+              ></select>
+              <span id="pilot-profile-id" class="profile-id-chip" title="Stable local guest profile ID">
+                ID: osp_--------
+              </span>
+            </div>
+            <p class="nickname-note">Instant offline guest &bull; Saved locally &bull; Never sent to analytics</p>
           </div>
 
-          <div class="modal-tabs" role="tablist" aria-label="Progress categories">
+          <div class="modal-tabs progress-tabs-4" role="tablist" aria-label="Progress categories">
             <button id="progress-tab-missions" class="modal-tab active" type="button" role="tab" aria-selected="true">
               MISSIONS
             </button>
@@ -714,6 +804,9 @@
             </button>
             <button id="progress-tab-badges" class="modal-tab" type="button" role="tab" aria-selected="false">
               BADGES
+            </button>
+            <button id="progress-tab-cloud" class="modal-tab" type="button" role="tab" aria-selected="false">
+              CLOUD
             </button>
           </div>
 
@@ -737,6 +830,82 @@
               <h3 class="shop-section-title">PERMANENT ACHIEVEMENTS</h3>
               <div id="progress-badges-list" class="shop-list"></div>
             </div>
+
+            <div id="progress-panel-cloud" class="shop-section hidden">
+              <div class="cloud-card">
+                <div class="cloud-card-head">
+                  <span class="shop-section-title">OPTIONAL PRIVATE CLOUD BACKUP</span>
+                  <span id="cloud-status-badge" class="cloud-status-pill local-only">LOCAL-ONLY</span>
+                </div>
+                <p id="cloud-status-msg" class="cloud-status-msg">
+                  Local-only saves active. Cloud backup is not configured in this build.
+                </p>
+                <div class="cloud-actions-row">
+                  <button id="cloud-signin-btn" class="primary-btn compact-primary" type="button">
+                    SIGN IN WITH GOOGLE
+                  </button>
+                  <button id="cloud-sync-btn" class="primary-btn compact-primary hidden" type="button">
+                    BACKUP NOW
+                  </button>
+                  <button id="cloud-restore-btn" class="secondary-btn compact-btn hidden" type="button">
+                    RESTORE FROM CLOUD
+                  </button>
+                  <button id="cloud-signout-btn" class="secondary-btn compact-btn hidden" type="button">
+                    SIGN OUT
+                  </button>
+                </div>
+                <p id="cloud-config-note" class="cloud-config-note"></p>
+              </div>
+
+              <div class="cloud-card leaderboard-card">
+                <div class="cloud-card-head">
+                  <span class="shop-section-title">COMPETITIVE LEADERBOARDS</span>
+                  <span class="cloud-status-pill local-only">SEPARATE &bull; LOCAL</span>
+                </div>
+                <p id="cloud-leaderboard-note" class="cloud-status-msg">
+                  Global leaderboards are kept strictly separate from private saves and require server-verified Classic/Daily runs. Currently local Top 3 only.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Explicit Cloud Save Conflict Resolution Modal (Never Silently Overwrites or Stacks Shards) -->
+      <section
+        id="sync-conflict-overlay"
+        class="overlay shop-overlay sync-conflict-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Resolve Cloud Save Conflict"
+      >
+        <div class="shop-modal sync-conflict-modal">
+          <div class="shop-header">
+            <div class="shop-title-wrap">
+              <h2 class="shop-title">CHOOSE SAVE</h2>
+              <span class="privacy-chip">EXPLICIT CHOICE</span>
+            </div>
+          </div>
+          <p id="conflict-reason-text" class="cloud-status-msg">
+            This device and your private cloud backup have different progress.
+          </p>
+          <div class="conflict-grid">
+            <div id="conflict-local-box" class="conflict-box"></div>
+            <div id="conflict-cloud-box" class="conflict-box cloud"></div>
+          </div>
+          <p class="conflict-anti-stack-note">
+            Choosing one save replaces the other cleanly with atomic rollback — shards and XP are never stacked.
+          </p>
+          <div class="sim-ad-actions">
+            <button id="conflict-use-cloud-btn" class="primary-btn compact-primary" type="button">
+              USE CLOUD BACKUP
+            </button>
+            <button id="conflict-keep-local-btn" class="secondary-btn compact-btn" type="button">
+              KEEP THIS DEVICE SAVE
+            </button>
+            <button id="conflict-cancel-btn" class="ghost-link-btn" type="button">
+              CANCEL (CHANGE NOTHING)
+            </button>
           </div>
         </div>
       </section>

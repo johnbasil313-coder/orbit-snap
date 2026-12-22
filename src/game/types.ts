@@ -474,6 +474,11 @@ export interface PersistentStats {
   activeTrailTrial: ActiveTrialState | null;
   /** YYYY-MM-DD date when optional daily simulated ad shard bonus was last claimed */
   dailyBonusDate: string | null;
+  /** Alpha 1.6: YYYY-MM-DD local date and count for post-run ×2 shards daily cap (max 3/day) */
+  dailyDoubleShardsDate: string | null;
+  dailyDoubleShardsCount: number;
+  /** Alpha 1.6: Orbs that have already used their one-time 10-shard 3-run rental on this profile */
+  rentedOrbIds: OrbSkinId[];
   /** Highest Round reached (1-indexed, for Round 10 Dark Matter trail unlock) */
   highestRoundReached: number;
   ownedAudioThemes: AudioThemeId[];
@@ -482,6 +487,17 @@ export interface PersistentStats {
   selectedMode: 'endless' | 'daily';
   /** Alpha 1.2 local optional guest nickname (never transmitted; zero PII in analytics) */
   guestNickname: string;
+  /** Alpha 1.8 stable local profile ID (generated once, preserved across migrations) */
+  profileId: string;
+  /** Alpha 1.8 optional 2-letter ISO country code ('' when unset; never sent to analytics) */
+  countryCode: string;
+  /** Alpha 1.8 monotonic local save revision & ISO timestamp for versioned cloud snapshots */
+  saveRevision: number;
+  lastSavedAt: string | null;
+  /** Alpha 1.8 private cloud owner UID last synced with this device save (blocks cross-account restore/overwrite; never sent to analytics) */
+  lastSyncedUid: string | null;
+  /** Alpha 1.9 explicit opt-in for Global Top 10 sharing (STRICTLY private/false by default) */
+  leaderboardOptIn: boolean;
   /** Alpha 1.2 persistent XP earned from successful play, missions & achievements */
   xp: number;
   /** Alpha 1.2 strictly visual orb aura unlocked by XP level */
@@ -515,6 +531,10 @@ export interface GameSnapshot {
   activeOrbTrial: ActiveTrialState | null;
   activeTrailTrial: ActiveTrialState | null;
   guestNickname: string;
+  profileId: string;
+  countryCode: string;
+  leaderboardOptIn: boolean;
+  saveRevision: number;
   xp: number;
   level: number;
   xpIntoLevel: number;
@@ -555,9 +575,12 @@ export interface GameSnapshot {
   reviveShieldActive: boolean;
   /** First-failure Classic score locked once before any revive */
   classicRunScore: number | null;
-  /** Optional post-run shard doubling via 1 simulated rewarded ad (once per run) */
+  /** Optional post-run shard doubling via 1 simulated rewarded ad (once per run, max 3/day) */
   canDoubleRunShards: boolean;
   runShardsDoubled: boolean;
+  dailyDoubleShardsUsed: number;
+  dailyDoubleShardsLimit: number;
+  dailyDoubleShardsRemaining: number;
   streak: number;
   maxRunStreak: number;
   feverActive: boolean;

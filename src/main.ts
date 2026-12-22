@@ -8,6 +8,8 @@ import {
   encodeChallengeToken,
   extractChallengeTokenFromUrl,
 } from './game/challenge';
+import { OPTIONAL_COUNTRIES } from './game/cloudConfig';
+import { CloudBackupManager, FirebaseConfigGatedAdapter } from './game/cloudSync';
 import {
   AIM_ASSIST_JUMP_COUNT,
   CHRONO_DURATION_JUMPS,
@@ -34,6 +36,11 @@ import {
 } from './game/cosmetics';
 import { OrbitSnapEngine } from './game/engine';
 import { HapticsManager } from './game/haptics';
+import {
+  FirestoreGlobalLeaderboardProvider,
+  type GlobalLeaderboardResult,
+} from './game/leaderboardFoundation';
+import { getGlobalBoardId, getUtcDateString } from './game/leaderboardRanking';
 import { initNativeBridge } from './game/native';
 import { PerformanceMonitor } from './game/performance';
 import {
@@ -145,7 +152,13 @@ const shopFramesList = mustGet<HTMLDivElement>('shop-frames-list');
 const shopAudioList = mustGet<HTMLDivElement>('shop-audio-list');
 
 const recordsOverlay = mustGet<HTMLElement>('records-overlay');
+const recordsModalTitle = mustGet<HTMLHeadingElement>('records-modal-title');
+const recordsScopeChip = mustGet<HTMLSpanElement>('records-scope-chip');
 const recordsCloseBtn = mustGet<HTMLButtonElement>('records-close-btn');
+const recordsScopeLocal = mustGet<HTMLButtonElement>('records-scope-local');
+const recordsScopeGlobal = mustGet<HTMLButtonElement>('records-scope-global');
+const recordsLocalPanel = mustGet<HTMLDivElement>('records-local-panel');
+const recordsGlobalPanel = mustGet<HTMLDivElement>('records-global-panel');
 const recordsTabEndless = mustGet<HTMLButtonElement>('records-tab-endless');
 const recordsTabRevived = mustGet<HTMLButtonElement>('records-tab-revived');
 const recordsTabDaily = mustGet<HTMLButtonElement>('records-tab-daily');
@@ -153,6 +166,14 @@ const recordsDailyDateRow = mustGet<HTMLDivElement>('records-daily-date-row');
 const recordsDateSelect = mustGet<HTMLSelectElement>('records-date-select');
 const recordsList = mustGet<HTMLDivElement>('records-list');
 const pbCuesToggleBtn = mustGet<HTMLButtonElement>('pb-cues-toggle-btn');
+const globalTabClassic = mustGet<HTMLButtonElement>('global-tab-classic');
+const globalTabDaily = mustGet<HTMLButtonElement>('global-tab-daily');
+const globalBoardLabel = mustGet<HTMLSpanElement>('global-board-label');
+const globalRefreshBtn = mustGet<HTMLButtonElement>('global-refresh-btn');
+const globalOptinDesc = mustGet<HTMLSpanElement>('global-optin-desc');
+const globalOptinBtn = mustGet<HTMLButtonElement>('global-optin-btn');
+const globalStatusBox = mustGet<HTMLDivElement>('global-status-box');
+const globalRecordsList = mustGet<HTMLDivElement>('global-records-list');
 
 const simAdOverlay = mustGet<HTMLElement>('sim-ad-overlay');
 const simAdTitle = mustGet<HTMLHeadingElement>('sim-ad-title');
@@ -234,13 +255,32 @@ const progressXpNumbers = mustGet<HTMLSpanElement>('progress-xp-numbers');
 const progressXpFill = mustGet<HTMLDivElement>('progress-xp-fill');
 const guestNicknameInput = mustGet<HTMLInputElement>('guest-nickname-input');
 const guestNicknameSave = mustGet<HTMLButtonElement>('guest-nickname-save');
+const guestCountrySelect = mustGet<HTMLSelectElement>('guest-country-select');
+const pilotProfileIdEl = mustGet<HTMLSpanElement>('pilot-profile-id');
 const progressTabMissions = mustGet<HTMLButtonElement>('progress-tab-missions');
 const progressTabRewards = mustGet<HTMLButtonElement>('progress-tab-rewards');
 const progressTabBadges = mustGet<HTMLButtonElement>('progress-tab-badges');
+const progressTabCloud = mustGet<HTMLButtonElement>('progress-tab-cloud');
 const progressToast = mustGet<HTMLParagraphElement>('progress-toast');
 const progressPanelMissions = mustGet<HTMLDivElement>('progress-panel-missions');
 const progressPanelRewards = mustGet<HTMLDivElement>('progress-panel-rewards');
 const progressPanelBadges = mustGet<HTMLDivElement>('progress-panel-badges');
+const progressPanelCloud = mustGet<HTMLDivElement>('progress-panel-cloud');
+const cloudStatusBadge = mustGet<HTMLSpanElement>('cloud-status-badge');
+const cloudStatusMsg = mustGet<HTMLParagraphElement>('cloud-status-msg');
+const cloudSigninBtn = mustGet<HTMLButtonElement>('cloud-signin-btn');
+const cloudSyncBtn = mustGet<HTMLButtonElement>('cloud-sync-btn');
+const cloudRestoreBtn = mustGet<HTMLButtonElement>('cloud-restore-btn');
+const cloudSignoutBtn = mustGet<HTMLButtonElement>('cloud-signout-btn');
+const cloudConfigNote = mustGet<HTMLParagraphElement>('cloud-config-note');
+const cloudLeaderboardNote = mustGet<HTMLParagraphElement>('cloud-leaderboard-note');
+const syncConflictOverlay = mustGet<HTMLElement>('sync-conflict-overlay');
+const conflictReasonText = mustGet<HTMLParagraphElement>('conflict-reason-text');
+const conflictLocalBox = mustGet<HTMLDivElement>('conflict-local-box');
+const conflictCloudBox = mustGet<HTMLDivElement>('conflict-cloud-box');
+const conflictUseCloudBtn = mustGet<HTMLButtonElement>('conflict-use-cloud-btn');
+const conflictKeepLocalBtn = mustGet<HTMLButtonElement>('conflict-keep-local-btn');
+const conflictCancelBtn = mustGet<HTMLButtonElement>('conflict-cancel-btn');
 const missionsDateLabel = mustGet<HTMLSpanElement>('missions-date-label');
 const progressMissionsList = mustGet<HTMLDivElement>('progress-missions-list');
 const progressAurasList = mustGet<HTMLDivElement>('progress-auras-list');
@@ -266,12 +306,24 @@ const perfMonitor = new PerformanceMonitor();
 const haptics = new HapticsManager();
 const analytics = new GameplayAnalytics();
 const simAds = new SimulatedRewardedAdController();
+const cloudAdapter = new FirebaseConfigGatedAdapter();
+const globalLeaderboard = new FirestoreGlobalLeaderboardProvider(cloudAdapter.getConfigStatus());
 const sound = new SoundEngine(
   engine.stats.muted,
   engine.stats.musicMuted,
   engine.stats.selectedAudioTheme
 );
 sound.setPbCuesEnabled(engine.stats.pbCuesAudioHaptics);
+
+// Populate optional country selector cleanly without any network call
+// OPTIONAL_COUNTRIES labels already include each country code (e.g. "India (IN)")
+guestCountrySelect.innerHTML = '';
+for (const entry of OPTIONAL_COUNTRIES) {
+  const opt = document.createElement('option');
+  opt.value = entry.code;
+  opt.textContent = entry.label;
+  guestCountrySelect.appendChild(opt);
+}
 
 // Apply detected initial quality profile to renderer & engine
 const initialProfile = perfMonitor.getProfile();
@@ -295,9 +347,15 @@ let progressToastTimeout: number | null = null;
 type ActiveModal = 'none' | 'shop' | 'records' | 'challenge' | 'analytics' | 'progress';
 let activeModal: ActiveModal = 'none';
 let activeShopTab: 'orbs' | 'trails' | 'style' | 'music' = 'orbs';
-let activeProgressTab: 'missions' | 'rewards' | 'badges' = 'missions';
+let activeProgressTab: 'missions' | 'rewards' | 'badges' | 'cloud' = 'missions';
+let activeRecordsScope: 'local' | 'global' = 'local';
 let activeRecordsTab: 'endless' | 'revived' | 'daily' = 'endless';
+let activeGlobalBoard: 'classic' | 'daily' = 'classic';
 let selectedDailyRecordDate = engine.stats.dailyDate;
+let globalBoardLoading = false;
+let globalBoardResult: GlobalLeaderboardResult | null = null;
+let globalFetchSeq = 0;
+let syncConflictOpen = false;
 
 let previewOrbId: OrbSkinId = getEffectiveOrbId(engine.stats);
 let previewTrailId: TrailStyleId = getEffectiveTrailId(engine.stats);
@@ -373,7 +431,159 @@ const MEDAL_LABELS: Record<Exclude<MedalTier, 'none'>, string> = {
 };
 
 function isAnyModalOpen(): boolean {
-  return activeModal !== 'none' || simAdOpen;
+  return activeModal !== 'none' || simAdOpen || syncConflictOpen;
+}
+
+const cloudManager = new CloudBackupManager({
+  auth: cloudAdapter,
+  store: cloudAdapter,
+  missingKeys: cloudAdapter.getConfigStatus().missingKeys,
+  callbacks: {
+    getLocalStats: () => engine.stats,
+    replaceLocalStats: (next) => {
+      engine.replaceStatsFromSnapshot(next);
+      sound.setMuted(engine.stats.muted);
+      sound.setMusicMuted(engine.stats.musicMuted);
+      sound.setTheme(engine.stats.selectedAudioTheme);
+      sound.setPbCuesEnabled(engine.stats.pbCuesAudioHaptics);
+      haptics.setMuted(engine.stats.muted);
+      syncAudioIcons();
+      renderHomeProgressSummary();
+      renderActiveOrbSummary();
+      if (activeModal === 'progress') renderProgressModal();
+      if (activeModal === 'records') renderRecordsModal();
+      if (activeModal === 'shop') renderShopModal();
+    },
+    onStateChange: () => {
+      renderCloudPanel();
+      renderConflictModal();
+    },
+  },
+});
+
+function formatCompactTimestamp(iso: string | null): string {
+  if (!iso) return 'Not saved';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Saved';
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function renderCloudPanel(): void {
+  const state = cloudManager.getState();
+  cloudStatusBadge.classList.remove('local-only', 'signed-in', 'signed-out');
+  if (!state.configured) {
+    cloudStatusBadge.textContent = 'LOCAL-ONLY';
+    cloudStatusBadge.classList.add('local-only');
+  } else if (state.mode === 'syncing') {
+    cloudStatusBadge.textContent = 'SYNCING...';
+    cloudStatusBadge.classList.add('signed-out');
+  } else if (state.mode === 'signed_in') {
+    cloudStatusBadge.textContent = 'SIGNED IN';
+    cloudStatusBadge.classList.add('signed-in');
+  } else {
+    cloudStatusBadge.textContent = 'READY • SIGNED OUT';
+    cloudStatusBadge.classList.add('signed-out');
+  }
+
+  cloudStatusMsg.textContent = state.lastSyncedAt
+    ? `${state.lastMessage} Last sync: ${formatCompactTimestamp(state.lastSyncedAt)}.`
+    : state.lastMessage;
+
+  if (!state.configured) {
+    cloudSigninBtn.classList.remove('hidden');
+    cloudSigninBtn.disabled = true;
+    cloudSigninBtn.textContent = 'GOOGLE SIGN-IN (NOT CONFIGURED)';
+    cloudSyncBtn.classList.add('hidden');
+    cloudRestoreBtn.classList.add('hidden');
+    cloudSignoutBtn.classList.add('hidden');
+    cloudConfigNote.textContent =
+      'Zero fabricated sync: native Android Credential Manager bridge stays inactive until Firebase & Google Sign-In env config is provided.';
+  } else if (state.mode === 'signed_in' || state.mode === 'syncing') {
+    cloudSigninBtn.classList.add('hidden');
+    cloudSyncBtn.classList.remove('hidden');
+    cloudRestoreBtn.classList.remove('hidden');
+    cloudSignoutBtn.classList.remove('hidden');
+    cloudSyncBtn.disabled = state.mode === 'syncing';
+    cloudRestoreBtn.disabled = state.mode === 'syncing';
+    cloudSignoutBtn.disabled = state.mode === 'syncing';
+    cloudSyncBtn.textContent = state.mode === 'syncing' ? 'SYNCING...' : 'BACKUP NOW';
+    cloudRestoreBtn.textContent =
+      state.mode === 'syncing' ? 'CHECKING CLOUD...' : 'RESTORE FROM CLOUD';
+    cloudConfigNote.textContent = `Signed in as ${state.user?.displayName ?? 'Google Pilot'} • Private owner-only save (/playerSaves/uid).`;
+  } else {
+    cloudSigninBtn.classList.remove('hidden');
+    cloudSigninBtn.disabled = false;
+    cloudSigninBtn.textContent = 'SIGN IN WITH GOOGLE';
+    cloudSyncBtn.classList.add('hidden');
+    cloudRestoreBtn.classList.add('hidden');
+    cloudSignoutBtn.classList.add('hidden');
+    cloudConfigNote.textContent =
+      'Optional backup & restore only — offline guest play never requires sign-in.';
+  }
+
+  const optInLabel = engine.stats.leaderboardOptIn ? 'Opted in (public name/score when server live)' : 'Private by default (nothing shared)';
+  cloudLeaderboardNote.textContent = globalLeaderboard.isConfigured()
+    ? `Global Top 10 reads verified Classic & UTC Daily boards (client writes denied). Privacy: ${optInLabel}.`
+    : `Global Top 10 is offline/unconfigured in this local build; Local Top 3 remains active. Privacy: ${optInLabel}.`;
+}
+
+function renderConflictBox(
+  el: HTMLDivElement,
+  title: string,
+  summary: {
+    bestScore: number;
+    shards: number;
+    xp: number;
+    totalRuns: number;
+    revision: number;
+    updatedAt: string | null;
+    nickname: string;
+  }
+): void {
+  el.innerHTML = '';
+  const heading = document.createElement('div');
+  heading.className = 'conflict-box-title';
+  heading.textContent = title;
+  el.appendChild(heading);
+
+  const rows: [string, string][] = [
+    ['Pilot', summary.nickname || 'Guest'],
+    ['Classic Best', String(summary.bestScore)],
+    ['Shards', `◆ ${summary.shards}`],
+    ['XP', String(summary.xp)],
+    ['Runs', String(summary.totalRuns)],
+    ['Revision', `v${summary.revision}`],
+    ['Saved', formatCompactTimestamp(summary.updatedAt)],
+  ];
+  for (const [k, v] of rows) {
+    const line = document.createElement('div');
+    line.className = 'conflict-stat-line';
+    const ks = document.createElement('span');
+    ks.textContent = k;
+    const vs = document.createElement('strong');
+    vs.textContent = v;
+    line.append(ks, vs);
+    el.appendChild(line);
+  }
+}
+
+function renderConflictModal(): void {
+  const pending = cloudManager.getState().pendingConflict;
+  if (!pending || !pending.report.cloudSummary) {
+    syncConflictOpen = false;
+    syncConflictOverlay.classList.add('hidden');
+    return;
+  }
+  syncConflictOpen = true;
+  conflictReasonText.textContent = pending.report.reason;
+  renderConflictBox(conflictLocalBox, 'THIS DEVICE', pending.report.localSummary);
+  renderConflictBox(conflictCloudBox, 'CLOUD BACKUP', pending.report.cloudSummary);
+  syncConflictOverlay.classList.remove('hidden');
 }
 
 function closeSimulatedAdModal(): void {
@@ -552,7 +762,7 @@ function setActiveModal(modal: ActiveModal): void {
   }
 }
 
-function setProgressTab(tab: 'missions' | 'rewards' | 'badges'): void {
+function setProgressTab(tab: 'missions' | 'rewards' | 'badges' | 'cloud'): void {
   activeProgressTab = tab;
   progressTabMissions.classList.toggle('active', tab === 'missions');
   progressTabMissions.setAttribute('aria-selected', String(tab === 'missions'));
@@ -560,10 +770,16 @@ function setProgressTab(tab: 'missions' | 'rewards' | 'badges'): void {
   progressTabRewards.setAttribute('aria-selected', String(tab === 'rewards'));
   progressTabBadges.classList.toggle('active', tab === 'badges');
   progressTabBadges.setAttribute('aria-selected', String(tab === 'badges'));
+  progressTabCloud.classList.toggle('active', tab === 'cloud');
+  progressTabCloud.setAttribute('aria-selected', String(tab === 'cloud'));
 
   progressPanelMissions.classList.toggle('hidden', tab !== 'missions');
   progressPanelRewards.classList.toggle('hidden', tab !== 'rewards');
   progressPanelBadges.classList.toggle('hidden', tab !== 'badges');
+  progressPanelCloud.classList.toggle('hidden', tab !== 'cloud');
+  if (tab === 'cloud') {
+    renderCloudPanel();
+  }
 }
 
 function applyProfileFrameVisual(): void {
@@ -586,9 +802,12 @@ function renderHomeProgressSummary(): void {
   const totalMissions = engine.stats.dailyMissions.missions.length;
 
   homeLevelBadge.textContent = `LVL ${lvl.level}`;
-  homePilotLabel.textContent = engine.stats.guestNickname
+  const baseLabel = engine.stats.guestNickname
     ? engine.stats.guestNickname.toUpperCase()
     : lvl.pilotTitle;
+  homePilotLabel.textContent = engine.stats.countryCode
+    ? `${baseLabel} • ${engine.stats.countryCode}`
+    : baseLabel;
   homeNextUnlock.textContent = `NEXT: ${nextUnlock.label} • ${doneMissions}/${totalMissions} ▸`;
   homeXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
   applyProfileFrameVisual();
@@ -597,13 +816,17 @@ function renderHomeProgressSummary(): void {
 function renderProgressModal(): void {
   const lvl = getLevelProgress(engine.stats.xp);
   progressLevelPill.textContent = `LVL ${lvl.level}`;
+  const countrySuffix = engine.stats.countryCode ? ` • ${engine.stats.countryCode}` : '';
   progressTitleText.textContent = engine.stats.guestNickname
-    ? `${engine.stats.guestNickname.toUpperCase()} • ${lvl.pilotTitle}`
-    : lvl.pilotTitle;
+    ? `${engine.stats.guestNickname.toUpperCase()}${countrySuffix} • ${lvl.pilotTitle}`
+    : `${lvl.pilotTitle}${countrySuffix}`;
   progressXpNumbers.textContent = `${lvl.xpIntoLevel} / ${lvl.xpForNext} XP`;
   progressXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
   guestNicknameInput.value = engine.stats.guestNickname;
+  guestCountrySelect.value = engine.stats.countryCode;
+  pilotProfileIdEl.textContent = `ID: ${engine.stats.profileId}`;
   setProgressTab(activeProgressTab);
+  renderCloudPanel();
 
   // 1. Today's 3 Daily Missions
   missionsDateLabel.textContent = engine.stats.dailyMissions.date;
@@ -783,16 +1006,16 @@ function renderShopModal(): void {
   setShopTab(activeShopTab);
   updateShopPreviewHeader();
 
-  // Optional once-per-day bonus shards (Simulated Ad)
+  // Optional once-per-day bonus shards (Simulated Ad, 8 ◆)
   const canDailyBonus = engine.canClaimDailyAdBonus();
   shopDailyBonusBtn.disabled = !canDailyBonus;
   shopDailyBonusBtn.textContent = canDailyBonus
-    ? `+${DAILY_AD_BONUS_SHARDS} ◆ SIM AD`
-    : 'CLAIMED TODAY';
+    ? `+${DAILY_AD_BONUS_SHARDS} ◆ SIM AD (1/1)`
+    : 'CLAIMED (0/1)';
   shopDailyBonusBtn.classList.toggle('equipped', !canDailyBonus);
   shopDailyBonusSub.textContent = canDailyBonus
-    ? `+${DAILY_AD_BONUS_SHARDS} ◆ once/day via optional Simulated Ad`
-    : 'Daily bonus already claimed — resets tomorrow';
+    ? `+${DAILY_AD_BONUS_SHARDS} ◆ once/day via optional Simulated Ad (1/1 left)`
+    : 'Daily bonus claimed — resets tomorrow (0/1 left)';
 
   const effectiveOrbId = getEffectiveOrbId(engine.stats);
   const effectiveTrailId = getEffectiveTrailId(engine.stats);
@@ -944,13 +1167,17 @@ function renderShopModal(): void {
         actions.appendChild(lockBtn);
       }
 
-      // 10-shard 3-run rental for locked orbs
-      const canRent = engine.stats.shards >= ORB_RENTAL_COST;
+      // 10-shard 3-run rental for locked orbs (strictly ONCE per orb per profile)
+      const rentalUsed = engine.hasRentedOrb(skin.id);
+      const canRent = !rentalUsed && engine.stats.shards >= ORB_RENTAL_COST;
       const rentBtn = document.createElement('button');
       rentBtn.type = 'button';
+      rentBtn.disabled = rentalUsed;
       rentBtn.className = `shop-action-btn rent-btn${canRent ? '' : ' unaffordable'}`;
-      rentBtn.textContent = `RENT ◆ ${ORB_RENTAL_COST}`;
-      rentBtn.title = `Rent ${skin.name} for 3 runs (${ORB_RENTAL_COST} shards)`;
+      rentBtn.textContent = rentalUsed ? 'RENT USED (0/1)' : `RENT ◆ ${ORB_RENTAL_COST} (1/1)`;
+      rentBtn.title = rentalUsed
+        ? `${skin.name} 10 ◆ rental already used on this profile (0/1 left)`
+        : `Rent ${skin.name} for 3 runs (${ORB_RENTAL_COST} shards, 1/1 per profile)`;
       rentBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         sound.unlock();
@@ -959,11 +1186,11 @@ function renderShopModal(): void {
         if (res.ok) {
           sound.playShopUnlock();
           analytics.trackShardsSpent(ORB_RENTAL_COST, 'orb_rental', skin.id, engine.stats.shards);
-          showShopToast(`Rented ${skin.name} for 3 runs!`);
+          showShopToast(`Rented ${skin.name} for 3 runs (0/1 rentals left for ${skin.name})!`);
           renderShopModal();
           renderActiveOrbSummary();
         } else {
-          showShopToast(res.reason ?? 'Not enough shards to rent', true);
+          showShopToast(res.reason ?? 'Cannot rent orb', true);
         }
       });
       actions.appendChild(rentBtn);
@@ -1349,7 +1576,139 @@ function renderShopModal(): void {
   }
 }
 
+function renderGlobalOptInRow(): void {
+  const optedIn = engine.stats.leaderboardOptIn;
+  globalOptinBtn.textContent = optedIn ? 'OPTED IN' : 'PRIVATE';
+  globalOptinBtn.classList.toggle('equipped', optedIn);
+  globalOptinBtn.setAttribute('aria-pressed', String(optedIn));
+  const previewName = engine.stats.guestNickname || 'PILOT';
+  const previewCountry = engine.stats.countryCode ? ` (${engine.stats.countryCode})` : '';
+  globalOptinDesc.textContent = optedIn
+    ? `Opted in: shares ${previewName}${previewCountry} & verified score only (never emails or internal IDs).`
+    : 'Private by default • Your nickname and score stay local until you explicitly opt in.';
+}
+
+function renderGlobalLeaderboardView(): void {
+  const utcToday = getUtcDateString();
+  const targetBoardId =
+    activeGlobalBoard === 'daily'
+      ? getGlobalBoardId('daily', utcToday)
+      : getGlobalBoardId('endless');
+
+  globalTabClassic.classList.toggle('active', activeGlobalBoard === 'classic');
+  globalTabClassic.setAttribute('aria-selected', String(activeGlobalBoard === 'classic'));
+  globalTabDaily.classList.toggle('active', activeGlobalBoard === 'daily');
+  globalTabDaily.setAttribute('aria-selected', String(activeGlobalBoard === 'daily'));
+
+  globalBoardLabel.textContent =
+    activeGlobalBoard === 'daily'
+      ? `UTC DAILY • ${utcToday} UTC`
+      : 'CLASSIC ENDLESS • VERIFIED TOP 10';
+  globalRefreshBtn.disabled = globalBoardLoading;
+  renderGlobalOptInRow();
+
+  globalRecordsList.innerHTML = '';
+  globalStatusBox.classList.remove('hidden', 'offline', 'unavailable', 'empty');
+
+  if (globalBoardLoading) {
+    globalStatusBox.classList.add('empty');
+    globalStatusBox.textContent = 'Loading verified Global Top 10...';
+    return;
+  }
+
+  const res = globalBoardResult;
+  if (!res || res.boardId !== targetBoardId) {
+    globalStatusBox.classList.add('empty');
+    globalStatusBox.textContent = 'Tap REFRESH to check verified Global Top 10.';
+    return;
+  }
+
+  if (res.status !== 'ready' || res.entries.length === 0) {
+    if (res.status === 'offline') globalStatusBox.classList.add('offline');
+    else if (res.status === 'unavailable') globalStatusBox.classList.add('unavailable');
+    else if (res.status === 'empty') globalStatusBox.classList.add('empty');
+    globalStatusBox.textContent = res.message;
+    return;
+  }
+
+  globalStatusBox.classList.add('hidden');
+  const medals = ['🥇', '🥈', '🥉'];
+  for (const entry of res.entries) {
+    const row = document.createElement('div');
+    row.className = `record-row${entry.rank === 1 ? ' rank-1' : ''}`;
+
+    const rankEl = document.createElement('div');
+    rankEl.className = 'record-rank';
+    rankEl.textContent = medals[entry.rank - 1] ?? `#${entry.rank}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'record-meta';
+
+    const mainLine = document.createElement('span');
+    mainLine.className = 'record-meta-main';
+    mainLine.textContent = entry.displayName;
+    if (entry.countryCode) {
+      const chip = document.createElement('span');
+      chip.className = 'global-country-chip';
+      chip.textContent = entry.countryCode;
+      mainLine.appendChild(chip);
+    }
+
+    const subLine = document.createElement('span');
+    subLine.className = 'record-meta-sub';
+    subLine.textContent =
+      activeGlobalBoard === 'daily'
+        ? `Verified UTC Daily • ${utcToday}`
+        : 'Verified Classic Endless';
+
+    meta.append(mainLine, subLine);
+
+    const scoreEl = document.createElement('div');
+    scoreEl.className = 'record-score';
+    scoreEl.textContent = String(entry.score);
+
+    row.append(rankEl, meta, scoreEl);
+    globalRecordsList.appendChild(row);
+  }
+}
+
+async function refreshGlobalLeaderboard(): Promise<void> {
+  const utcToday = getUtcDateString();
+  const boardId =
+    activeGlobalBoard === 'daily'
+      ? getGlobalBoardId('daily', utcToday)
+      : getGlobalBoardId('endless');
+  const seq = ++globalFetchSeq;
+  globalBoardLoading = true;
+  renderGlobalLeaderboardView();
+
+  const res = await globalLeaderboard.fetchGlobalTop10(boardId, 10);
+  if (seq !== globalFetchSeq) return;
+  globalBoardLoading = false;
+  globalBoardResult = res;
+  renderGlobalLeaderboardView();
+}
+
 function renderRecordsModal(): void {
+  const isGlobal = activeRecordsScope === 'global';
+  recordsModalTitle.textContent = isGlobal ? 'GLOBAL TOP 10' : 'TOP 3 RECORDS';
+  recordsScopeChip.textContent = isGlobal
+    ? globalLeaderboard.isConfigured()
+      ? 'VERIFIED READ-ONLY'
+      : 'LOCAL-ONLY BUILD'
+    : 'LOCAL SAVE';
+  recordsScopeLocal.classList.toggle('active', !isGlobal);
+  recordsScopeLocal.setAttribute('aria-selected', String(!isGlobal));
+  recordsScopeGlobal.classList.toggle('active', isGlobal);
+  recordsScopeGlobal.setAttribute('aria-selected', String(isGlobal));
+  recordsLocalPanel.classList.toggle('hidden', isGlobal);
+  recordsGlobalPanel.classList.toggle('hidden', !isGlobal);
+
+  if (isGlobal) {
+    renderGlobalLeaderboardView();
+    return;
+  }
+
   recordsTabEndless.classList.toggle('active', activeRecordsTab === 'endless');
   recordsTabEndless.setAttribute('aria-selected', String(activeRecordsTab === 'endless'));
   recordsTabRevived.classList.toggle('active', activeRecordsTab === 'revived');
@@ -1613,12 +1972,13 @@ function renderAnalyticsDashboard(): void {
     analyticsFailBars.appendChild(row);
   }
 
-  // Retention & runtime performance metadata
+  // Retention & runtime performance metadata (strictly zero PII)
   const metas: [string, string][] = [
     ['Install Day', s.firstSeenDate],
-    ['Active Days', `${s.activeDaysCount}d`],
-    ['D1 Retention', s.d1Retained ? 'YES' : s.daysSinceInstall < 1 ? 'DAY 0' : 'NO'],
-    ['D7 Retention', s.d7Retained ? 'YES' : s.daysSinceInstall < 7 ? `D${s.daysSinceInstall}` : 'NO'],
+    ['Active Days', `${s.activeDaysCount}d (streak ${s.consecutiveActiveDays}d / best ${s.longestActiveDayStreak}d)`],
+    ['Returning Sessions', String(s.returningSessionsCount)],
+    ['D1 / D3 Retention', `${s.d1Retained ? 'YES' : s.daysSinceInstall < 1 ? 'D0' : 'NO'} / ${s.d3Retained ? 'YES' : s.daysSinceInstall < 3 ? `D${s.daysSinceInstall}` : 'NO'}`],
+    ['D7 / D30 Retention', `${s.d7Retained ? 'YES' : s.daysSinceInstall < 7 ? `D${s.daysSinceInstall}` : 'NO'} / ${s.d30Retained ? 'YES' : s.daysSinceInstall < 30 ? `D${s.daysSinceInstall}` : 'NO'}`],
     ['Free Saves', `${s.freeRecoveryLandedAfter}/${s.freeRecoveriesTriggered}`],
     ['FPS / Quality', `${perfMonitor.getEstimatedFps()} • ${perfMonitor.getTier().toUpperCase()}`],
   ];
@@ -1895,10 +2255,19 @@ function syncUI(snap: GameSnapshot): void {
       rankBadge.classList.add('hidden');
     }
 
-    // Optional once-per-run post-run Shard Doubling (Simulated Ad) — NO duplicate revive offers here
-    if (snap.canDoubleRunShards && snap.runShards > 0) {
-      doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • SIM AD)`;
+    // Optional once-per-run post-run Shard Doubling (Simulated Ad, max 3/local day) — NO duplicate revive offers here
+    if (snap.runShards > 0) {
       doubleShardsBtn.classList.remove('hidden');
+      if (snap.runShardsDoubled) {
+        doubleShardsBtn.disabled = true;
+        doubleShardsBtn.textContent = `✓ RUN SHARDS DOUBLED (${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT TODAY)`;
+      } else if (snap.canDoubleRunShards && snap.dailyDoubleShardsRemaining > 0) {
+        doubleShardsBtn.disabled = false;
+        doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • SIM AD • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT)`;
+      } else {
+        doubleShardsBtn.disabled = true;
+        doubleShardsBtn.textContent = `×2 RUN SHARDS • DAILY LIMIT (0/${snap.dailyDoubleShardsLimit} LEFT)`;
+      }
     } else {
       doubleShardsBtn.classList.add('hidden');
     }
@@ -2309,6 +2678,10 @@ progressTabBadges.addEventListener('click', (e) => {
   e.stopPropagation();
   setProgressTab('badges');
 });
+progressTabCloud.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setProgressTab('cloud');
+});
 
 guestNicknameSave.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -2317,6 +2690,60 @@ guestNicknameSave.addEventListener('click', (e) => {
   renderProgressModal();
   renderHomeProgressSummary();
   showProgressToast(saved ? `Nickname saved: ${saved}` : 'Nickname cleared (Guest mode)');
+});
+
+guestCountrySelect.addEventListener('change', (e) => {
+  e.stopPropagation();
+  const saved = engine.setCountryCode(guestCountrySelect.value);
+  guestCountrySelect.value = saved;
+  renderProgressModal();
+  renderHomeProgressSummary();
+  showProgressToast(saved ? `Country set to ${saved}` : 'Country cleared (Private)');
+});
+
+cloudSigninBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.signIn();
+  showProgressToast(res.message, !res.ok);
+});
+
+cloudSyncBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.syncOrCheckConflict();
+  showProgressToast(res.message, !res.ok);
+});
+
+cloudRestoreBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.restoreFromCloud();
+  showProgressToast(res.message, !res.ok);
+});
+
+cloudSignoutBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  await cloudManager.signOut();
+  showProgressToast('Signed out — local offline save untouched');
+});
+
+syncConflictOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+syncConflictOverlay.addEventListener('click', (e) => e.stopPropagation());
+
+conflictUseCloudBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.resolveConflict('use_cloud');
+  showProgressToast(res.message, !res.ok);
+});
+
+conflictKeepLocalBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.resolveConflict('keep_local');
+  showProgressToast(res.message, !res.ok);
+});
+
+conflictCancelBtn.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const res = await cloudManager.resolveConflict('cancel');
+  showProgressToast(res.message, false);
 });
 
 shopOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -2593,19 +3020,22 @@ doubleShardsBtn.addEventListener('click', (e) => {
   openSimulatedAd({
     placement: 'double_run_shards',
     title: 'DOUBLE RUN SHARDS',
-    rewardDesc: `Double this run's earned shards (+${snap.runShards} ◆ once per run).`,
+    rewardDesc: `Double this run's earned shards (+${snap.runShards} ◆ • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} daily uses left).`,
     onReward: () => {
       const res = engine.doubleCurrentRunShards();
       if (res.ok) {
         sound.playShopUnlock();
-        showGlobalToast(`Doubled run shards: +${res.bonusAdded} ◆!`);
+        const rem = engine.getDailyDoubleShardsRemaining();
+        showGlobalToast(`Doubled run shards: +${res.bonusAdded} ◆ (${rem}/3 left today)!`);
+      } else {
+        showGlobalToast(res.reason ?? 'Could not double shards', true);
       }
     },
     onAbort: (reason) => {
       showGlobalToast(
         reason === 'failed'
-          ? 'Simulated ad failed — 0 bonus shards'
-          : 'Simulated ad cancelled — 0 bonus shards',
+          ? 'Simulated ad failed — 0 shards & 0 daily uses spent'
+          : 'Simulated ad cancelled — 0 shards & 0 daily uses spent',
         true
       );
     },
@@ -2614,6 +3044,7 @@ doubleShardsBtn.addEventListener('click', (e) => {
 
 // Top 3 Records modal handlers
 function openRecordsForCurrentMode(): void {
+  activeRecordsScope = 'local';
   activeRecordsTab =
     engine.mode === 'daily'
       ? 'daily'
@@ -2655,6 +3086,48 @@ recordsOverlay.addEventListener('pointerdown', (e) => {
 recordsOverlay.addEventListener('click', (e) => {
   e.stopPropagation();
   if (e.target === recordsOverlay) setActiveModal('none');
+});
+
+recordsScopeLocal.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeRecordsScope = 'local';
+  renderRecordsModal();
+});
+
+recordsScopeGlobal.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeRecordsScope = 'global';
+  renderRecordsModal();
+  void refreshGlobalLeaderboard();
+});
+
+globalTabClassic.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeGlobalBoard = 'classic';
+  void refreshGlobalLeaderboard();
+});
+
+globalTabDaily.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeGlobalBoard = 'daily';
+  void refreshGlobalLeaderboard();
+});
+
+globalRefreshBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  void refreshGlobalLeaderboard();
+});
+
+globalOptinBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const next = engine.setLeaderboardOptIn(!engine.stats.leaderboardOptIn);
+  renderGlobalOptInRow();
+  renderCloudPanel();
+  showGlobalToast(
+    next
+      ? 'Global Top 10 opt-in saved (shares display name, score & optional country only)'
+      : 'Global Top 10 set to Private (scores stay local only)'
+  );
 });
 
 recordsTabEndless.addEventListener('click', (e) => {
@@ -2892,6 +3365,11 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.code === 'Escape') {
+    if (syncConflictOpen) {
+      e.preventDefault();
+      void cloudManager.resolveConflict('cancel');
+      return;
+    }
     if (simAdOpen) {
       e.preventDefault();
       const sid = simAdSessionId;

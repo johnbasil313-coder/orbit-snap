@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
+  <title>Orbit Snap — Adaptive Foreground Layer (66/108 Safe Zone)</title>
+  <defs>
+    <linearGradient id="comet-grad" x1="365" y1="560" x2="538" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#29F2FF" stop-opacity="0.10" />
+      <stop offset="45%" stop-color="#29F2FF" stop-opacity="0.88" />
+      <stop offset="85%" stop-color="#C0FCFF" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1" />
+    </linearGradient>
+    <radialGradient id="orb-halo" cx="532" cy="502" r="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="38%" stop-color="#7AF7FF" stop-opacity="0.92" />
+      <stop offset="70%" stop-color="#29F2FF" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#29F2FF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="target-core-glow" cx="672" cy="388" r="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE6FC" stop-opacity="1" />
+      <stop offset="45%" stop-color="#FF47DF" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#FF2ED8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <g id="layer-foreground">
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#29F2FF" stroke-width="84" stroke-linecap="round" opacity="0.22" />
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#29F2FF" stroke-width="46" stroke-linecap="round" />
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#C8FDFF" stroke-width="16" stroke-linecap="round" opacity="0.78" />
+
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FF2ED8" stroke-width="82" opacity="0.24" />
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FF2ED8" stroke-width="44" />
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FFACFA" stroke-width="15" opacity="0.74" />
+    <circle cx="672" cy="388" r="58" fill="url(#target-core-glow)" />
+    <circle cx="672" cy="388" r="31" fill="#FFE6FC" />
+
+    <path d="M 340 578 Q 442 560 552 528 L 516 474 Q 428 532 334 568 Z" fill="url(#comet-grad)" />
+    <circle cx="532" cy="502" r="106" fill="url(#orb-halo)" />
+    <circle cx="532" cy="502" r="54" fill="#52F6FF" />
+    <circle cx="532" cy="502" r="43" fill="#FFFFFF" />
+  </g>
+</svg>

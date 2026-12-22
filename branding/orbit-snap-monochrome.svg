@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
+  <title>Orbit Snap — Monochrome Themed Icon Master (66/108 Safe Zone)</title>
+  <g id="layer-monochrome">
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#FFFFFF" stroke-width="48" stroke-linecap="round" />
+    <path d="M 346 576 Q 442 558 548 526 L 516 476 Q 432 532 340 568 Z" fill="#FFFFFF" />
+    <circle cx="532" cy="502" r="54" fill="#FFFFFF" />
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FFFFFF" stroke-width="46" />
+    <circle cx="672" cy="388" r="33" fill="#FFFFFF" />
+  </g>
+</svg>

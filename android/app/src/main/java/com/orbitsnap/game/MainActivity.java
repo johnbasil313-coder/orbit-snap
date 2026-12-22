@@ -3,6 +3,7 @@ package com.orbitsnap.game;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
+import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -10,13 +11,15 @@ import com.getcapacitor.BridgeActivity;
 
 /**
  * Orbit Snap Android MainActivity
- * Enables true edge-to-edge immersive fullscreen gameplay with sticky swipe-to-reveal system bars
- * and keeps the screen awake during active sessions.
+ * Uses AndroidX SplashScreen for instant unified Android 12+ and pre-12 native splash handoff
+ * (zero duplicate splash, zero artificial delay, zero white flash) and edge-to-edge fullscreen.
  */
 public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        SplashScreen.installSplashScreen(this);
+        registerPlugin(OrbitSnapGoogleAuthPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         enableImmersiveFullscreen();

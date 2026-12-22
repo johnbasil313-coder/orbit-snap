@@ -1,49 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Orbit Snap</title>
   <defs>
-    <linearGradient id="bg" x1="12" y1="6" x2="96" y2="102" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#090D24"/>
-      <stop offset="52%" stop-color="#06091A"/>
-      <stop offset="100%" stop-color="#040610"/>
-    </linearGradient>
-    <radialGradient id="nebCyan" cx="32" cy="76" r="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38F2FF" stop-opacity="0.22"/>
-      <stop offset="55%" stop-color="#1C4D7A" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#050712" stop-opacity="0"/>
+    <radialGradient id="bg-depth" cx="44%" cy="38%" r="74%">
+      <stop offset="0%" stop-color="#0E173B" />
+      <stop offset="52%" stop-color="#060A1D" />
+      <stop offset="100%" stop-color="#030510" />
     </radialGradient>
-    <radialGradient id="nebMag" cx="76" cy="30" r="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FF3EF2" stop-opacity="0.24"/>
-      <stop offset="55%" stop-color="#45114A" stop-opacity="0.09"/>
-      <stop offset="100%" stop-color="#050712" stop-opacity="0"/>
+    <radialGradient id="glow-cyan-bg" cx="32%" cy="70%" r="50%">
+      <stop offset="0%" stop-color="#29F2FF" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#050817" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="trail" x1="34" y1="55" x2="61" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38F2FF" stop-opacity="0.1"/>
-      <stop offset="55%" stop-color="#38F2FF" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+    <radialGradient id="glow-fuchsia-bg" cx="70%" cy="30%" r="48%">
+      <stop offset="0%" stop-color="#FF2ED8" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#050817" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="comet-grad" x1="365" y1="560" x2="538" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#29F2FF" stop-opacity="0.10" />
+      <stop offset="45%" stop-color="#29F2FF" stop-opacity="0.88" />
+      <stop offset="85%" stop-color="#C0FCFF" stop-opacity="0.98" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1" />
     </linearGradient>
-    <radialGradient id="orbGlow" cx="59.5" cy="49" r="11" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
-      <stop offset="38%" stop-color="#38F2FF" stop-opacity="0.92"/>
-      <stop offset="72%" stop-color="#38F2FF" stop-opacity="0.32"/>
-      <stop offset="100%" stop-color="#38F2FF" stop-opacity="0"/>
+    <radialGradient id="orb-halo" cx="532" cy="502" r="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="38%" stop-color="#7AF7FF" stop-opacity="0.92" />
+      <stop offset="70%" stop-color="#29F2FF" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#29F2FF" stop-opacity="0" />
     </radialGradient>
   </defs>
-  <rect width="108" height="108" fill="url(#bg)"/>
-  <rect width="108" height="108" fill="url(#nebCyan)"/>
-  <rect width="108" height="108" fill="url(#nebMag)"/>
-  <circle cx="21" cy="24" r="1.2" fill="#B8E6FF" opacity="0.65"/>
-  <circle cx="87" cy="78" r="1.1" fill="#FFFFFF" opacity="0.55"/>
-  <circle cx="25" cy="88" r="0.9" fill="#FFB6F9" opacity="0.45"/>
-  <circle cx="89" cy="20" r="1.0" fill="#84F3FF" opacity="0.5"/>
-  <circle cx="40" cy="68" r="16" fill="none" stroke="#38F2FF" stroke-opacity="0.24" stroke-width="6.4"/>
-  <circle cx="40" cy="68" r="16" fill="none" stroke="#38F2FF" stroke-width="2.8"/>
-  <circle cx="40" cy="68" r="2.5" fill="#38F2FF" opacity="0.42"/>
-  <circle cx="71" cy="36" r="11.5" fill="none" stroke="#FF3EF2" stroke-opacity="0.28" stroke-width="5.8"/>
-  <circle cx="71" cy="36" r="11.5" fill="none" stroke="#FF3EF2" stroke-width="2.6"/>
-  <circle cx="71" cy="36" r="4.8" fill="#FF3EF2" opacity="0.35"/>
-  <circle cx="71" cy="36" r="2.2" fill="#FFD4FD"/>
-  <path d="M35.5,52.8 Q44,53.5 57.5,48.2 L60.2,51.2 Q45.5,58.4 33.5,55.2 Z" fill="url(#trail)"/>
-  <line x1="61.5" y1="46.5" x2="67.2" y2="40.2" stroke="#FF7EF7" stroke-opacity="0.68" stroke-width="1.6" stroke-linecap="round"/>
-  <circle cx="59.5" cy="49" r="11" fill="url(#orbGlow)"/>
-  <circle cx="59.5" cy="49" r="6" fill="#38F2FF"/>
-  <circle cx="59.5" cy="49" r="3.7" fill="#FFFFFF"/>
+
+  <rect width="512" height="512" rx="108" fill="url(#bg-depth)" />
+  <rect width="512" height="512" rx="108" fill="url(#glow-cyan-bg)" />
+  <rect width="512" height="512" rx="108" fill="url(#glow-fuchsia-bg)" />
+
+  <g transform="translate(-84, -84) scale(0.63)">
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#29F2FF" stroke-width="92" stroke-linecap="round" opacity="0.22" />
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#29F2FF" stroke-width="52" stroke-linecap="round" />
+    <path d="M 526 650 A 118 118 0 1 1 390 554" fill="none" stroke="#C8FDFF" stroke-width="18" stroke-linecap="round" opacity="0.82" />
+
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FF2ED8" stroke-width="88" opacity="0.24" />
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FF2ED8" stroke-width="50" />
+    <circle cx="672" cy="388" r="98" fill="none" stroke="#FFACFA" stroke-width="17" opacity="0.78" />
+    <circle cx="672" cy="388" r="35" fill="#FFE6FC" />
+
+    <path d="M 340 578 Q 442 560 552 528 L 516 474 Q 428 532 334 568 Z" fill="url(#comet-grad)" />
+    <circle cx="532" cy="502" r="108" fill="url(#orb-halo)" />
+    <circle cx="532" cy="502" r="58" fill="#52F6FF" />
+    <circle cx="532" cy="502" r="46" fill="#FFFFFF" />
+  </g>
 </svg>

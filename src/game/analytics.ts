@@ -132,7 +132,13 @@ export interface AnalyticsSummary {
   activeDaysCount: number;
   daysSinceInstall: number;
   d1Retained: boolean;
+  d3Retained: boolean;
   d7Retained: boolean;
+  d14Retained: boolean;
+  d30Retained: boolean;
+  consecutiveActiveDays: number;
+  longestActiveDayStreak: number;
+  returningSessionsCount: number;
   sessionsCount: number;
   totalActiveSeconds: number;
   avgSessionSeconds: number;
@@ -828,12 +834,47 @@ export class GameplayAnalytics {
     const daysSinceInstall = daysBetweenDates(this.store.firstSeenDate, today);
 
     let d1Retained = false;
+    let d3Retained = false;
     let d7Retained = false;
+    let d14Retained = false;
+    let d30Retained = false;
     for (const d of this.store.activeDates) {
       const diff = daysBetweenDates(this.store.firstSeenDate, d);
       if (diff >= 1) d1Retained = true;
+      if (diff >= 3) d3Retained = true;
       if (diff >= 7) d7Retained = true;
+      if (diff >= 14) d14Retained = true;
+      if (diff >= 30) d30Retained = true;
     }
+
+    // Local privacy-safe consecutive active-day streak (purely YYYY-MM-DD dates, zero PII)
+    const sortedDates = [...this.store.activeDates].sort();
+    let longestActiveDayStreak = sortedDates.length > 0 ? 1 : 0;
+    let runStreak = sortedDates.length > 0 ? 1 : 0;
+    for (let i = 1; i < sortedDates.length; i++) {
+      if (daysBetweenDates(sortedDates[i - 1], sortedDates[i]) === 1) {
+        runStreak += 1;
+        if (runStreak > longestActiveDayStreak) longestActiveDayStreak = runStreak;
+      } else {
+        runStreak = 1;
+      }
+    }
+    let consecutiveActiveDays = 0;
+    if (sortedDates.length > 0) {
+      const lastDate = sortedDates[sortedDates.length - 1];
+      const gapToToday = daysBetweenDates(lastDate, today);
+      if (gapToToday <= 1) {
+        consecutiveActiveDays = 1;
+        for (let i = sortedDates.length - 2; i >= 0; i--) {
+          if (daysBetweenDates(sortedDates[i], sortedDates[i + 1]) === 1) {
+            consecutiveActiveDays += 1;
+          } else {
+            break;
+          }
+        }
+      }
+    }
+    const returningSessionsCount = Math.max(0, this.store.sessionsCount - 1);
 
     const totalRuns = this.store.totalRuns;
     const resolvedPickups =
@@ -848,7 +889,13 @@ export class GameplayAnalytics {
       activeDaysCount: this.store.activeDates.length,
       daysSinceInstall,
       d1Retained,
+      d3Retained,
       d7Retained,
+      d14Retained,
+      d30Retained,
+      consecutiveActiveDays,
+      longestActiveDayStreak,
+      returningSessionsCount,
       sessionsCount: this.store.sessionsCount,
       totalActiveSeconds,
       avgSessionSeconds: this.store.sessionsCount > 0 ? totalActiveSeconds / sessions : totalActiveSeconds,
@@ -925,8 +972,14 @@ export class GameplayAnalytics {
     const rows: [string, string | number | boolean][] = [
       ['first_seen_date', s.firstSeenDate],
       ['active_days', s.activeDaysCount],
+      ['consecutive_active_days', s.consecutiveActiveDays],
+      ['longest_active_day_streak', s.longestActiveDayStreak],
+      ['returning_sessions', s.returningSessionsCount],
       ['d1_retained', s.d1Retained],
+      ['d3_retained', s.d3Retained],
       ['d7_retained', s.d7Retained],
+      ['d14_retained', s.d14Retained],
+      ['d30_retained', s.d30Retained],
       ['sessions', s.sessionsCount],
       ['total_active_seconds', s.totalActiveSeconds.toFixed(1)],
       ['avg_session_seconds', s.avgSessionSeconds.toFixed(1)],

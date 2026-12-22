@@ -1,5 +1,7 @@
 import { getTodayDateString } from './constants';
+import { sanitizeCountryCode } from './cloudConfig';
 import {
+  MAX_DAILY_DOUBLE_SHARDS,
   VALID_ORB_IDS,
   VALID_PROFILE_FRAME_IDS,
   VALID_TRAIL_COLOR_IDS,
@@ -29,11 +31,35 @@ import type {
 
 const LEGACY_STORAGE_KEY = 'orbit_snap_stats_v1';
 export const STATS_STORAGE_KEY = 'orbit_snap_stats_v2';
+export const ROLLBACK_STORAGE_KEY = 'orbit_snap_rollback_v1';
 
 const VALID_AUDIO = new Set<AudioThemeId>(['synthwave', 'chiptune', 'deepspace']);
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const PROFILE_ID_REGEX = /^osp_[a-z0-9]{8,32}$/;
 const MAX_TOP_ENTRIES = 3;
 const MAX_DAILY_DATES_STORED = 60;
+
+export function generateLocalProfileId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `osp_${crypto.randomUUID().replace(/-/g, '').slice(0, 16).toLowerCase()}`;
+    }
+  } catch {
+    // Fallback below
+  }
+  const partA = Math.floor(Math.random() * 0xffffffff)
+    .toString(16)
+    .padStart(8, '0');
+  const partB = (Date.now() >>> 0).toString(16).padStart(8, '0');
+  return `osp_${partA}${partB}`;
+}
+
+export function sanitizeProfileId(raw: unknown): string {
+  if (typeof raw === 'string' && PROFILE_ID_REGEX.test(raw.trim())) {
+    return raw.trim();
+  }
+  return generateLocalProfileId();
+}
 
 export function makeDefaultStats(today = getTodayDateString()): PersistentStats {
   return {
@@ -62,11 +88,20 @@ export function makeDefaultStats(today = getTodayDateString()): PersistentStats 
     activeOrbTrial: null,
     activeTrailTrial: null,
     dailyBonusDate: null,
+    dailyDoubleShardsDate: null,
+    dailyDoubleShardsCount: 0,
+    rentedOrbIds: [],
     highestRoundReached: 1,
     ownedAudioThemes: ['synthwave'],
     selectedAudioTheme: 'synthwave',
     selectedMode: 'endless',
     guestNickname: '',
+    profileId: generateLocalProfileId(),
+    countryCode: '',
+    saveRevision: 1,
+    lastSavedAt: null,
+    lastSyncedUid: null,
+    leaderboardOptIn: false,
     xp: 0,
     selectedAura: 'none',
     unlockedAchievements: [],
@@ -343,6 +378,7 @@ export function sanitizeStats(
       orb: null,
       round: null,
       bestStreak: null,
+      nickname: null,
       legacy: true,
     }).entries;
   }
@@ -358,6 +394,7 @@ export function sanitizeStats(
         orb: null,
         round: null,
         bestStreak: null,
+        nickname: null,
         legacy: true,
       }).entries;
     }
@@ -400,6 +437,28 @@ export function sanitizeStats(
       ? Math.max(derivedBestRound, Math.floor(parsed.highestRoundReached))
       : Math.max(1, derivedBestRound);
 
+  const rawDoubleDate =
+    typeof parsed.dailyDoubleShardsDate === 'string' && DATE_REGEX.test(parsed.dailyDoubleShardsDate)
+      ? parsed.dailyDoubleShardsDate
+      : null;
+  const dailyDoubleShardsDate = rawDoubleDate === today ? today : rawDoubleDate;
+  const dailyDoubleShardsCount =
+    rawDoubleDate === today &&
+    typeof parsed.dailyDoubleShardsCount === 'number' &&
+    Number.isFinite(parsed.dailyDoubleShardsCount) &&
+    parsed.dailyDoubleShardsCount > 0
+      ? Math.min(MAX_DAILY_DOUBLE_SHARDS, Math.floor(parsed.dailyDoubleShardsCount))
+      : 0;
+  const rentedOrbIds: OrbSkinId[] = Array.isArray(parsed.rentedOrbIds)
+    ? Array.from(
+        new Set(
+          parsed.rentedOrbIds.filter(
+            (id): id is OrbSkinId => typeof id === 'string' && VALID_ORB_IDS.has(id as OrbSkinId)
+          )
+        )
+      )
+    : [];
+
   return {
     bestScore: Math.max(bestScore, topEndless[0]?.score ?? 0),
     dailyBestScore: Math.max(dailyBestScore, dailyTopByDate[today]?.[0]?.score ?? 0),
@@ -435,11 +494,33 @@ export function sanitizeStats(
     activeOrbTrial,
     activeTrailTrial,
     dailyBonusDate,
+    dailyDoubleShardsDate,
+    dailyDoubleShardsCount,
+    rentedOrbIds,
     highestRoundReached,
     ownedAudioThemes,
     selectedAudioTheme,
     selectedMode: parsed.selectedMode === 'daily' ? 'daily' : 'endless',
     guestNickname: sanitizeGuestNickname(parsed.guestNickname),
+    profileId: sanitizeProfileId(parsed.profileId),
+    countryCode: sanitizeCountryCode(parsed.countryCode),
+    saveRevision:
+      typeof parsed.saveRevision === 'number' &&
+      Number.isFinite(parsed.saveRevision) &&
+      parsed.saveRevision >= 1
+        ? Math.floor(parsed.saveRevision)
+        : 1,
+    lastSavedAt:
+      typeof parsed.lastSavedAt === 'string' && !Number.isNaN(Date.parse(parsed.lastSavedAt))
+        ? parsed.lastSavedAt
+        : null,
+    lastSyncedUid:
+      typeof parsed.lastSyncedUid === 'string' &&
+      parsed.lastSyncedUid.trim().length > 0 &&
+      parsed.lastSyncedUid.trim().length <= 128
+        ? parsed.lastSyncedUid.trim()
+        : null,
+    leaderboardOptIn: typeof parsed.leaderboardOptIn === 'boolean' ? parsed.leaderboardOptIn : false,
     xp,
     selectedAura,
     unlockedAchievements,
@@ -485,11 +566,46 @@ export function loadStats(): PersistentStats {
   }
 }
 
-export function saveStats(stats: PersistentStats): void {
+export function saveStats(stats: PersistentStats, bumpRevision = true): void {
   try {
+    if (bumpRevision) {
+      stats.saveRevision = Math.max(1, (stats.saveRevision || 0) + 1);
+      stats.lastSavedAt = new Date().toISOString();
+    }
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
   } catch {
     // Ignore storage quota or private-mode errors gracefully
+  }
+}
+
+/** Saves an atomic local rollback checkpoint prior to cloud conflict restore */
+export function writeRollbackSnapshot(stats: PersistentStats): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    window.localStorage.setItem(ROLLBACK_STORAGE_KEY, JSON.stringify(stats));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readRollbackSnapshot(): PersistentStats | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(ROLLBACK_STORAGE_KEY);
+    if (!raw) return null;
+    return sanitizeStats(JSON.parse(raw) as Partial<PersistentStats>, true);
+  } catch {
+    return null;
+  }
+}
+
+export function clearRollbackSnapshot(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.removeItem(ROLLBACK_STORAGE_KEY);
+  } catch {
+    // Ignore
   }
 }

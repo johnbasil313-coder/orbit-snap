@@ -6,57 +6,48 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Deep space base -->
+    <!-- Deep ink-navy atmospheric depth (zero tiny star noise) -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:type="linear"
-                android:startX="12"
-                android:startY="6"
-                android:endX="96"
-                android:endY="102">
-                <item android:offset="0.0" android:color="#090D24" />
-                <item android:offset="0.52" android:color="#06091A" />
-                <item android:offset="1.0" android:color="#040610" />
+                android:type="radial"
+                android:centerX="48"
+                android:centerY="42"
+                android:gradientRadius="78">
+                <item android:offset="0.0" android:color="#0E173B" />
+                <item android:offset="0.54" android:color="#060A1D" />
+                <item android:offset="1.0" android:color="#030510" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Subtle cyan nebula glow bottom-left -->
-    <path android:pathData="M0,36 A52,52 0 1,1 78,108 L0,108 Z">
+    <!-- Soft lower-left cyan ambient glow -->
+    <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="32"
-                android:centerY="76"
+                android:centerX="36"
+                android:centerY="74"
                 android:gradientRadius="52">
-                <item android:offset="0.0" android:color="#3038F2FF" />
-                <item android:offset="0.55" android:color="#121C4D7A" />
-                <item android:offset="1.0" android:color="#00050712" />
+                <item android:offset="0.0" android:color="#3629F2FF" />
+                <item android:offset="0.55" android:color="#160C385E" />
+                <item android:offset="1.0" android:color="#00050817" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Subtle magenta nebula glow top-right -->
-    <path android:pathData="M34,0 L108,0 L108,74 A54,54 0 0,1 34,0 Z">
+    <!-- Soft upper-right vivid fuchsia ambient glow -->
+    <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="76"
-                android:centerY="30"
-                android:gradientRadius="48">
-                <item android:offset="0.0" android:color="#36FF3EF2" />
-                <item android:offset="0.55" android:color="#1445114A" />
-                <item android:offset="1.0" android:color="#00050712" />
+                android:centerX="74"
+                android:centerY="34"
+                android:gradientRadius="50">
+                <item android:offset="0.0" android:color="#3BFF2ED8" />
+                <item android:offset="0.55" android:color="#184A0E49" />
+                <item android:offset="1.0" android:color="#00050817" />
             </gradient>
         </aapt:attr>
     </path>
-
-    <!-- Distant crisp star glints -->
-    <path android:fillColor="#99B8E6FF" android:pathData="M20,24 A1.2,1.2 0 1,0 22.4,24 A1.2,1.2 0 1,0 20,24 Z" />
-    <path android:fillColor="#88FFFFFF" android:pathData="M86,78 A1.1,1.1 0 1,0 88.2,78 A1.1,1.1 0 1,0 86,78 Z" />
-    <path android:fillColor="#66FFB6F9" android:pathData="M24,88 A0.9,0.9 0 1,0 25.8,88 A0.9,0.9 0 1,0 24,88 Z" />
-    <path android:fillColor="#7784F3FF" android:pathData="M88,20 A1.0,1.0 0 1,0 90,20 A1.0,1.0 0 1,0 88,20 Z" />
-    <path android:fillColor="#55FFFFFF" android:pathData="M49,21 A0.8,0.8 0 1,0 50.6,21 A0.8,0.8 0 1,0 49,21 Z" />
-    <path android:fillColor="#55FFFFFF" android:pathData="M78,61 A0.85,0.85 0 1,0 79.7,61 A0.85,0.85 0 1,0 78,61 Z" />
 </vector>

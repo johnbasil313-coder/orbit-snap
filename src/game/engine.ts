@@ -41,6 +41,7 @@ import {
   AD_TRIAL_RUNS,
   DAILY_AD_BONUS_SHARDS,
   LEGENDARY_SET,
+  MAX_DAILY_DOUBLE_SHARDS,
   MAX_REVIVES_PER_RUN,
   ORB_RENTAL_COST,
   ORB_RENTAL_RUNS,
@@ -85,11 +86,13 @@ import {
   isAuraUnlocked,
   sanitizeGuestNickname,
 } from './progression';
+import { sanitizeCountryCode } from './cloudConfig';
 import {
   insertLeaderboardEntry,
   loadStats,
   makeDefaultStats,
   pruneDailyTopMap,
+  sanitizeStats,
   saveStats,
 } from './storage';
 import type {
@@ -356,6 +359,29 @@ export class OrbitSnapEngine {
     return REVIVE_SHARD_COSTS[this.revivesUsedThisRun] ?? null;
   }
 
+  public getDailyDoubleShardsUsed(): number {
+    const today = this.todayFn();
+    if (this.stats.dailyDoubleShardsDate !== today) return 0;
+    return Math.min(MAX_DAILY_DOUBLE_SHARDS, Math.max(0, this.stats.dailyDoubleShardsCount));
+  }
+
+  public getDailyDoubleShardsRemaining(): number {
+    return Math.max(0, MAX_DAILY_DOUBLE_SHARDS - this.getDailyDoubleShardsUsed());
+  }
+
+  public canDoubleCurrentRunShards(): boolean {
+    return (
+      this.phase === 'gameover' &&
+      this.runShards > 0 &&
+      !this.runShardsDoubled &&
+      this.getDailyDoubleShardsRemaining() > 0
+    );
+  }
+
+  public hasRentedOrb(id: OrbSkinId): boolean {
+    return this.stats.rentedOrbIds.includes(id);
+  }
+
   public getPbRemaining(): number | null {
     if (this.mode === 'challenge' || this.runStartBestScore <= 0 || this.isNewBest) {
       return null;
@@ -391,7 +417,11 @@ export class OrbitSnapEngine {
       audioTheme: this.stats.selectedAudioTheme,
       activeOrbTrial: this.stats.activeOrbTrial ? { ...this.stats.activeOrbTrial } : null,
       activeTrailTrial: this.stats.activeTrailTrial ? { ...this.stats.activeTrailTrial } : null,
+      profileId: this.stats.profileId,
       guestNickname: this.stats.guestNickname,
+      countryCode: this.stats.countryCode,
+      leaderboardOptIn: this.stats.leaderboardOptIn,
+      saveRevision: this.stats.saveRevision,
       xp: this.stats.xp,
       level: lvl.level,
       xpIntoLevel: lvl.xpIntoLevel,
@@ -434,9 +464,11 @@ export class OrbitSnapEngine {
       reviveCountdown: this.reviveCountdown,
       reviveShieldActive: false,
       classicRunScore: this.classicRunScore,
-      canDoubleRunShards:
-        this.phase === 'gameover' && this.runShards > 0 && !this.runShardsDoubled,
+      canDoubleRunShards: this.canDoubleCurrentRunShards(),
       runShardsDoubled: this.runShardsDoubled,
+      dailyDoubleShardsUsed: this.getDailyDoubleShardsUsed(),
+      dailyDoubleShardsLimit: MAX_DAILY_DOUBLE_SHARDS,
+      dailyDoubleShardsRemaining: this.getDailyDoubleShardsRemaining(),
       streak: this.streak,
       maxRunStreak: this.maxRunStreak,
       feverActive: this.feverActive,
@@ -582,16 +614,23 @@ export class OrbitSnapEngine {
     return { ok: false, bought: false, reason: def.unlockHint };
   }
 
-  /** Rent any locked orb for 10 shards (3 runs, persisted across reload) */
+  /** Rent any locked orb for 10 shards (3 runs, strictly ONCE per orb per profile) */
   public rentOrbForShards(id: OrbSkinId): { ok: boolean; reason?: string } {
     if (isOrbPermanentlyUnlocked(id, this.stats)) {
       this.selectSkin(id);
       return { ok: true };
     }
+    if (this.stats.rentedOrbIds.includes(id)) {
+      return {
+        ok: false,
+        reason: '10 ◆ rental already used for this orb (0/1 left)',
+      };
+    }
     if (this.stats.shards < ORB_RENTAL_COST) {
       return { ok: false, reason: `Need ${ORB_RENTAL_COST - this.stats.shards} more ◆ to rent` };
     }
     this.stats.shards -= ORB_RENTAL_COST;
+    this.stats.rentedOrbIds.push(id);
     this.stats.activeOrbTrial = {
       itemId: id,
       runsRemaining: ORB_RENTAL_RUNS,
@@ -768,7 +807,7 @@ export class OrbitSnapEngine {
     return { ok: true, amount: DAILY_AD_BONUS_SHARDS };
   }
 
-  /** Optional post-run shard doubling via 1 simulated rewarded ad (strictly once per run) */
+  /** Optional post-run shard doubling via 1 simulated rewarded ad (strictly once per run, max 3/local day) */
   public doubleCurrentRunShards(): { ok: boolean; bonusAdded: number; reason?: string } {
     if (this.phase !== 'gameover' || this.runShards <= 0) {
       return { ok: false, bonusAdded: 0, reason: 'No run shards to double' };
@@ -776,11 +815,23 @@ export class OrbitSnapEngine {
     if (this.runShardsDoubled) {
       return { ok: false, bonusAdded: 0, reason: 'Run shards already doubled' };
     }
+    const today = this.todayFn();
+    const usedToday =
+      this.stats.dailyDoubleShardsDate === today ? this.stats.dailyDoubleShardsCount : 0;
+    if (usedToday >= MAX_DAILY_DOUBLE_SHARDS) {
+      return {
+        ok: false,
+        bonusAdded: 0,
+        reason: `Daily ×2 shards limit reached (0/${MAX_DAILY_DOUBLE_SHARDS} left)`,
+      };
+    }
     const bonus = this.runShards;
     this.runShardsDoubled = true;
     this.runShards += bonus;
     this.stats.shards += bonus;
     this.stats.lifetimeShardsCollected += bonus;
+    this.stats.dailyDoubleShardsDate = today;
+    this.stats.dailyDoubleShardsCount = usedToday + 1;
     if (this.persist) saveStats(this.stats);
     this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
     return { ok: true, bonusAdded: bonus };
@@ -991,6 +1042,38 @@ export class OrbitSnapEngine {
     return clean;
   }
 
+  public setCountryCode(rawCountry: string): string {
+    const clean = sanitizeCountryCode(rawCountry);
+    this.stats.countryCode = clean;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return clean;
+  }
+
+  /** Explicit player opt-in for Global Top 10 sharing (strict boolean: private/false by default) */
+  public setLeaderboardOptIn(optIn: boolean): boolean {
+    const next = optIn === true;
+    this.stats.leaderboardOptIn = next;
+    if (this.persist) saveStats(this.stats);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+    return next;
+  }
+
+  /**
+   * Atomically replaces the active local profile stats with a validated snapshot
+   * (used by Cloud Restore / Conflict Resolution — strictly replaces, never merges/stacks currencies).
+   */
+  public replaceStatsFromSnapshot(nextStats: PersistentStats): void {
+    const clean = sanitizeStats(nextStats, true);
+    this.stats = clean;
+    if (this.phase === 'title') {
+      this.mode = clean.selectedMode;
+      this.feverShield = this.getActivePerks().startWithShield;
+    }
+    if (this.persist) saveStats(this.stats, false);
+    this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
+  }
+
   public getActivePerks(): SkinPerks {
     // Keep Daily Challenge & Friend Challenges 100% skin-neutral for fair competition
     if (this.mode === 'daily' || this.mode === 'challenge') return BASE_NEUTRAL_PERKS;
@@ -1049,6 +1132,11 @@ export class OrbitSnapEngine {
     }
     if (this.stats.dailyMissions.date !== today) {
       this.stats.dailyMissions = ensureDailyMissionsForDate(this.stats.dailyMissions, today);
+      statsChanged = true;
+    }
+    if (this.stats.dailyDoubleShardsDate && this.stats.dailyDoubleShardsDate !== today) {
+      this.stats.dailyDoubleShardsDate = today;
+      this.stats.dailyDoubleShardsCount = 0;
       statsChanged = true;
     }
     if (statsChanged && this.persist) saveStats(this.stats);
