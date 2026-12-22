@@ -47,6 +47,7 @@ import {
   isTrailPermanentlyUnlocked,
 } from './game/cosmetics';
 import { OrbitSnapEngine } from './game/engine';
+import { GameFrameDriver } from './game/frameDriver';
 import { buildRevivalDialogModel } from './game/revivalDialog';
 import { HapticsManager } from './game/haptics';
 import {
@@ -412,6 +413,7 @@ const simAds = new SimulatedRewardedAdController();
  */
 const nativeAdsBeta = isNativeAdMobBetaBuild();
 const nativeAdFlow = nativeAdsBeta ? new NativeRewardedFlow(getNativeAdsPlugin()) : null;
+const frameDriver = new GameFrameDriver({ enableBoundedSubsteps: nativeAdsBeta });
 const AD_TAG = nativeAdsBeta ? 'GOOGLE TEST AD' : 'SIM AD';
 const AD_NOUN = nativeAdsBeta ? 'Google test ad' : 'Simulated ad';
 let nativeAdRetry: (() => void) | null = null;
@@ -975,8 +977,10 @@ function closeSimulatedAdModal(): void {
   simAdReady = false;
   simAdSessionId = null;
   nativeAdRetry = null;
-  // Native beta: abort any in-flight load (no-op once settled) so a late result can never grant.
+  // Native beta: abort any in-flight load (no-op once settled) so a late result can never grant,
+  // and guarantee the frame loop resumes cleanly with rebased timestamp.
   nativeAdFlow?.cancel();
+  frameDriver.resumeAfterAd();
   simAdClaimBtn.classList.remove('hidden');
   simAdFailBtn.classList.remove('hidden');
   simAdOverlay.classList.add('hidden');
@@ -1042,10 +1046,19 @@ function openNativeTestAd(params: {
         } else if (state === 'shown') {
           simAdStatus.textContent = 'Google test ad playing…';
           simAdProgressFill.style.width = '100%';
+          // Suspend unnecessary WebView RAF/rendering & audio under the fullscreen Google AdActivity.
+          frameDriver.suspendForAd();
+          sound.setPaused(true);
+        } else if (state === 'dismissed' || state === 'failed') {
+          frameDriver.resumeAfterAd();
         }
       },
       onSettled: (result) => {
         if (simAdSessionId !== sid) return;
+        frameDriver.resumeAfterAd();
+        if (!engine.paused) {
+          sound.setPaused(false);
+        }
         if (result.earned) {
           closeSimulatedAdModal();
           sound.unlock();
@@ -4478,14 +4491,15 @@ function handleAppBackground(): void {
   if (engine.phase === 'playing' && !engine.paused) {
     engine.pause();
   }
+  frameDriver.onBackground();
   sound.setPaused(true);
   analytics.pauseSession();
 }
 
 function handleAppForeground(): void {
-  lastFrameTime = performance.now();
+  frameDriver.onForeground();
   analytics.resumeSession();
-  if (!engine.paused) {
+  if (!engine.paused && !frameDriver.isAdSuspended()) {
     sound.setPaused(false);
   }
 }
@@ -4497,6 +4511,14 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('blur', () => {
   handleAppBackground();
+});
+
+window.addEventListener('focus', () => {
+  if (!document.hidden) handleAppForeground();
+});
+
+window.addEventListener('pageshow', () => {
+  if (!document.hidden) handleAppForeground();
 });
 
 document.addEventListener('freeze', () => {
@@ -4597,82 +4619,91 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && window.location.prot
   });
 }
 
-// Main adaptive 60fps+ requestAnimationFrame loop
-let lastFrameTime = performance.now();
+// Main adaptive 60fps+ requestAnimationFrame loop (single-handle lifecycle & bounded beta substeps)
 let lastAimHintKey = '';
+let frameStartPhase = engine.phase;
+let frameStartCountingDown = false;
 
-function frame(now: number): void {
-  const dtMs = now - lastFrameTime;
-  const dt = dtMs / 1000;
-  lastFrameTime = now;
+frameDriver.start({
+  onValidFrameDtMs: (dtMs) => {
+    // Adaptive quality monitor for low-end & mid-range Android devices (never polluted by ad/resume gaps)
+    if (perfMonitor.recordFrame(dtMs)) {
+      const nextProfile = perfMonitor.getProfile();
+      renderer.setQualityProfile(nextProfile);
+      engine.setPerformanceProfile(nextProfile.maxParticles, nextProfile.particleScale);
+    }
+  },
+  beforeSteps: () => {
+    frameStartPhase = engine.phase;
+    frameStartCountingDown = engine.reviveCountdown > 0;
+  },
+  step: (subDt) => {
+    engine.update(subDt);
+    snapReplayRecorder.sample(engine);
+  },
+  canContinueSubstep: () => {
+    // Never substep past crash, pause, phase exit, or 3s revive countdown transition
+    if (engine.paused) return false;
+    if (engine.phase !== frameStartPhase) return false;
+    if ((engine.reviveCountdown > 0) !== frameStartCountingDown) return false;
+    return true;
+  },
+  render: (now, dt) => {
+    renderer.render(engine);
 
-  // Adaptive quality monitor for low-end & mid-range Android devices
-  if (perfMonitor.recordFrame(dtMs)) {
-    const nextProfile = perfMonitor.getProfile();
-    renderer.setQualityProfile(nextProfile);
-    engine.setPerformanceProfile(nextProfile.maxParticles, nextProfile.particleScale);
-  }
-
-  engine.update(dt);
-  snapReplayRecorder.sample(engine);
-  renderer.render(engine);
-
-  if (snapReplayOpen && snapReplayCtx) {
-    const replayState = snapReplayPlayer.step(dt);
-    if (replayState) {
-      renderSnapReplayFrame(
-        snapReplayCtx,
-        snapReplayCanvas.width,
-        snapReplayCanvas.height,
-        replayState
-      );
-      replayProgressFill.style.width = `${Math.round(replayState.progress * 100)}%`;
-      if (replayState.finished) {
-        replayStatusPill.textContent = 'REPLAY COMPLETE';
-        replayStatusPill.classList.remove('slowmo');
-      } else if (replayState.reducedMotion) {
-        replayStatusPill.textContent = 'REDUCED MOTION';
-        replayStatusPill.classList.remove('slowmo');
-      } else if (replayState.inSlowMo) {
-        replayStatusPill.textContent = 'SLOW-MO PEAK';
-        replayStatusPill.classList.add('slowmo');
-      } else {
-        replayStatusPill.textContent = 'PLAYING';
-        replayStatusPill.classList.remove('slowmo');
+    if (snapReplayOpen && snapReplayCtx) {
+      const replayState = snapReplayPlayer.step(dt);
+      if (replayState) {
+        renderSnapReplayFrame(
+          snapReplayCtx,
+          snapReplayCanvas.width,
+          snapReplayCanvas.height,
+          replayState
+        );
+        replayProgressFill.style.width = `${Math.round(replayState.progress * 100)}%`;
+        if (replayState.finished) {
+          replayStatusPill.textContent = 'REPLAY COMPLETE';
+          replayStatusPill.classList.remove('slowmo');
+        } else if (replayState.reducedMotion) {
+          replayStatusPill.textContent = 'REDUCED MOTION';
+          replayStatusPill.classList.remove('slowmo');
+        } else if (replayState.inSlowMo) {
+          replayStatusPill.textContent = 'SLOW-MO PEAK';
+          replayStatusPill.classList.add('slowmo');
+        } else {
+          replayStatusPill.textContent = 'PLAYING';
+          replayStatusPill.classList.remove('slowmo');
+        }
       }
     }
-  }
 
-  if (activeModal === 'shop' && shopPreviewCtx) {
-    renderShopPreviewFrame(
-      shopPreviewCtx,
-      shopPreviewCanvas.width,
-      shopPreviewCanvas.height,
-      now / 1000,
-      previewOrbId,
-      previewTrailId,
-      previewTrailColorId,
-      engine.stats.selectedAura
-    );
-  }
-
-  // Sync live green aim pill text ONLY during initial onboarding run (never repeats after completion)
-  const aimInfo = engine.getAimAssistInfo();
-  if (aimInfo.active && !engine.paused) {
-    const aligned = aimInfo.aligned;
-    const stepLabel = `${engine.successfulJumps + 1}/${AIM_ASSIST_JUMP_COUNT}`;
-    const key = `${aligned ? '1' : '0'}-${stepLabel}`;
-    if (key !== lastAimHintKey) {
-      lastAimHintKey = key;
-      aimHint.textContent = aligned ? `TAP NOW! ⚡ (${stepLabel})` : `WAIT FOR GREEN (${stepLabel})`;
-      aimHint.classList.toggle('green', aligned);
+    if (activeModal === 'shop' && shopPreviewCtx) {
+      renderShopPreviewFrame(
+        shopPreviewCtx,
+        shopPreviewCanvas.width,
+        shopPreviewCanvas.height,
+        now / 1000,
+        previewOrbId,
+        previewTrailId,
+        previewTrailColorId,
+        engine.stats.selectedAura
+      );
     }
-  } else if (lastAimHintKey !== '') {
-    lastAimHintKey = '';
-    aimHint.classList.remove('green');
-  }
 
-  requestAnimationFrame(frame);
-}
-
-requestAnimationFrame(frame);
+    // Sync live green aim pill text ONLY during initial onboarding run (never repeats after completion)
+    const aimInfo = engine.getAimAssistInfo();
+    if (aimInfo.active && !engine.paused) {
+      const aligned = aimInfo.aligned;
+      const stepLabel = `${engine.successfulJumps + 1}/${AIM_ASSIST_JUMP_COUNT}`;
+      const key = `${aligned ? '1' : '0'}-${stepLabel}`;
+      if (key !== lastAimHintKey) {
+        lastAimHintKey = key;
+        aimHint.textContent = aligned ? `TAP NOW! ⚡ (${stepLabel})` : `WAIT FOR GREEN (${stepLabel})`;
+        aimHint.classList.toggle('green', aligned);
+      }
+    } else if (lastAimHintKey !== '') {
+      lastAimHintKey = '';
+      aimHint.classList.remove('green');
+    }
+  },
+});
