@@ -65,6 +65,11 @@ import {
 import { OrbitSnapRenderer } from './game/renderer';
 import { deliverShareOrCopy, formatShareCard, formatShotGrid } from './game/share';
 import {
+  SnapReplayPlayer,
+  SnapReplayRecorder,
+  renderSnapReplayFrame,
+} from './game/snapReplay';
+import {
   APP_VERSION_LABEL,
   runWelcomeGoogleSignIn,
   shouldShowFirstLaunchWelcome,
@@ -338,6 +343,17 @@ const highlightShareBtn = mustGet<HTMLButtonElement>('highlight-share-btn');
 const highlightDownloadBtn = mustGet<HTMLButtonElement>('highlight-download-btn');
 const highlightCopyBtn = mustGet<HTMLButtonElement>('highlight-copy-btn');
 const highlightToast = mustGet<HTMLParagraphElement>('highlight-toast');
+const replayBtn = mustGet<HTMLButtonElement>('replay-btn');
+const snapReplayOverlay = mustGet<HTMLElement>('snap-replay-overlay');
+const replayStatusPill = mustGet<HTMLSpanElement>('replay-status-pill');
+const replayCloseBtn = mustGet<HTMLButtonElement>('replay-close-btn');
+const replayMomentLabel = mustGet<HTMLParagraphElement>('replay-moment-label');
+const snapReplayCanvas = mustGet<HTMLCanvasElement>('snap-replay-canvas');
+const replayProgressFill = mustGet<HTMLDivElement>('replay-progress-fill');
+const replayAgainBtn = mustGet<HTMLButtonElement>('replay-again-btn');
+const replayShareCardBtn = mustGet<HTMLButtonElement>('replay-share-card-btn');
+const replayDoneBtn = mustGet<HTMLButtonElement>('replay-done-btn');
+const snapReplayCtx = snapReplayCanvas.getContext('2d');
 const shareBtn = mustGet<HTMLButtonElement>('share-btn');
 const gameoverTop3Btn = mustGet<HTMLButtonElement>('gameover-top3-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
@@ -356,6 +372,8 @@ const renderer = new OrbitSnapRenderer(canvas);
 const perfMonitor = new PerformanceMonitor();
 const haptics = new HapticsManager();
 const analytics = new GameplayAnalytics();
+const snapReplayRecorder = new SnapReplayRecorder();
+const snapReplayPlayer = new SnapReplayPlayer();
 const simAds = new SimulatedRewardedAdController();
 const cloudAdapter = new FirebaseConfigGatedAdapter();
 const globalLeaderboard = new FirestoreGlobalLeaderboardProvider(cloudAdapter.getConfigStatus());
@@ -494,6 +512,7 @@ let highlightCardOpen = false;
 let activeHighlightPayload: { dataUrl: string; card: HighlightCardData; mode: GameSnapshot['mode'] } | null =
   null;
 let highlightToastTimeout: number | null = null;
+let snapReplayOpen = false;
 
 function isAnyModalOpen(): boolean {
   return (
@@ -502,7 +521,8 @@ function isAnyModalOpen(): boolean {
     syncConflictOpen ||
     welcomeOpen ||
     challengeInviteOpen ||
-    highlightCardOpen
+    highlightCardOpen ||
+    snapReplayOpen
   );
 }
 
@@ -612,6 +632,45 @@ function closeHighlightCardModal(): void {
   activeHighlightPayload = null;
   highlightCardOverlay.classList.add('hidden');
   highlightToast.classList.add('hidden');
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function closeSnapReplayModal(): void {
+  snapReplayOpen = false;
+  snapReplayPlayer.clear();
+  snapReplayOverlay.classList.add('hidden');
+}
+
+function openSnapReplayModal(): void {
+  const clip = snapReplayRecorder.getBestClip();
+  if (!clip) {
+    showShareFeedback('No highlight moment available for this run.', 'muted');
+    return;
+  }
+  const reduced = prefersReducedMotion();
+  snapReplayPlayer.load(clip, reduced);
+  replayMomentLabel.textContent = clip.label;
+  replayStatusPill.textContent = reduced ? 'REDUCED MOTION' : 'PLAYING';
+  replayStatusPill.classList.remove('slowmo');
+  replayProgressFill.style.width = '0%';
+  snapReplayOpen = true;
+  snapReplayOverlay.classList.remove('hidden');
+
+  if (snapReplayCtx) {
+    const firstState = snapReplayPlayer.step(0);
+    if (firstState) {
+      renderSnapReplayFrame(
+        snapReplayCtx,
+        snapReplayCanvas.width,
+        snapReplayCanvas.height,
+        firstState
+      );
+    }
+  }
 }
 
 function openHighlightCardModal(): void {
@@ -2618,6 +2677,15 @@ function syncUI(snap: GameSnapshot): void {
 
     retryBtn.disabled = !snap.canRestart;
 
+    // Optional Snap Replay button (strictly user-initiated, never autoplays; hidden on short/zero runs)
+    const replayClip = snapReplayRecorder.getBestClip();
+    if (replayClip && snap.score > 0) {
+      replayBtn.textContent = `▶ SNAP REPLAY • ${replayClip.label}`;
+      replayBtn.classList.remove('hidden');
+    } else {
+      replayBtn.classList.add('hidden');
+    }
+
     if (snap.medal !== 'none') {
       medalRow.classList.remove('hidden');
       medalBadge.className = `medal-badge ${snap.medal}`;
@@ -2775,7 +2843,7 @@ engine.onEvent((event) => {
     haptics.trigger('crash');
   }
 
-  // Privacy-First Gameplay Analytics hooks (strictly de-duplicated across Endless revives)
+  // Privacy-First Gameplay Analytics & Read-Only Snap Replay hooks (strictly de-duplicated across revives)
   if (event.type === 'stateChange' && event.snapshot) {
     if (event.snapshot.phase === 'playing') {
       secondChanceDismissedForCrash = false;
@@ -2783,6 +2851,10 @@ engine.onEvent((event) => {
       if (!trackedCurrentRun) {
         trackedCurrentRun = true;
         trackedRunEndThisRun = false;
+        // Clear any stale Snap Replay buffer/clip on brand-new run start (NOT on revive!)
+        closeSnapReplayModal();
+        snapReplayRecorder.clear();
+        snapReplayRecorder.sample(engine, true);
         const fromRetry = runStartedFromRetry;
         analytics.trackRunStart(event.snapshot.mode, fromRetry, event.snapshot.skin);
         if (event.snapshot.mode === 'challenge') {
@@ -2795,8 +2867,12 @@ engine.onEvent((event) => {
       secondChanceActionLocked = false;
       trackedCurrentRun = false;
       trackedRunEndThisRun = false;
+      closeSnapReplayModal();
+      snapReplayRecorder.clear();
     }
-  } else if (event.type === 'reviveStart') {
+  }
+  snapReplayRecorder.onEngineEvent(event, engine);
+  if (event.type === 'reviveStart') {
     // Keep trackedCurrentRun = true & trackedRunEndThisRun = true so revives NEVER duplicate run_start or run_end
     secondChanceDismissedForCrash = false;
     secondChanceActionLocked = false;
@@ -3603,6 +3679,47 @@ highlightCopyBtn.addEventListener('click', async (e) => {
   showHighlightToast(res.message, res.status === 'error');
 });
 
+// Snap Replay controls (explicit user-initiated playback, replay again, share card access & close)
+replayBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+replayBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openSnapReplayModal();
+});
+
+snapReplayOverlay.addEventListener('pointerdown', (e) => e.stopPropagation());
+snapReplayOverlay.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (e.target === snapReplayOverlay) closeSnapReplayModal();
+});
+
+replayCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+replayCloseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closeSnapReplayModal();
+});
+
+replayDoneBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+replayDoneBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closeSnapReplayModal();
+});
+
+replayAgainBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+replayAgainBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  snapReplayPlayer.restart();
+  replayProgressFill.style.width = '0%';
+  replayStatusPill.textContent = prefersReducedMotion() ? 'REDUCED MOTION' : 'PLAYING';
+  replayStatusPill.classList.remove('slowmo');
+});
+
+replayShareCardBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+replayShareCardBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closeSnapReplayModal();
+  openHighlightCardModal();
+});
+
 challengeInviteDismissBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 challengeInviteDismissBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -3956,6 +4073,11 @@ window.addEventListener('keydown', (e) => {
       closeHighlightCardModal();
       return;
     }
+    if (snapReplayOpen) {
+      e.preventDefault();
+      closeSnapReplayModal();
+      return;
+    }
     if (challengeInviteOpen) {
       e.preventDefault();
       dismissChallengeInvite();
@@ -4108,6 +4230,10 @@ initNativeBridge({
       closeHighlightCardModal();
       return true;
     }
+    if (snapReplayOpen) {
+      closeSnapReplayModal();
+      return true;
+    }
     if (challengeInviteOpen) {
       dismissChallengeInvite();
       return true;
@@ -4165,7 +4291,34 @@ function frame(now: number): void {
   }
 
   engine.update(dt);
+  snapReplayRecorder.sample(engine);
   renderer.render(engine);
+
+  if (snapReplayOpen && snapReplayCtx) {
+    const replayState = snapReplayPlayer.step(dt);
+    if (replayState) {
+      renderSnapReplayFrame(
+        snapReplayCtx,
+        snapReplayCanvas.width,
+        snapReplayCanvas.height,
+        replayState
+      );
+      replayProgressFill.style.width = `${Math.round(replayState.progress * 100)}%`;
+      if (replayState.finished) {
+        replayStatusPill.textContent = 'REPLAY COMPLETE';
+        replayStatusPill.classList.remove('slowmo');
+      } else if (replayState.reducedMotion) {
+        replayStatusPill.textContent = 'REDUCED MOTION';
+        replayStatusPill.classList.remove('slowmo');
+      } else if (replayState.inSlowMo) {
+        replayStatusPill.textContent = 'SLOW-MO PEAK';
+        replayStatusPill.classList.add('slowmo');
+      } else {
+        replayStatusPill.textContent = 'PLAYING';
+        replayStatusPill.classList.remove('slowmo');
+      }
+    }
+  }
 
   if (activeModal === 'shop' && shopPreviewCtx) {
     renderShopPreviewFrame(

@@ -39,7 +39,7 @@ function stepUntilLandedOrDead(engine: OrbitSnapEngine, maxSteps = 260): void {
 
 describe('Alpha 1.9.4 — Shareable Highlight Card PNG Metadata, Privacy & Share/Download Fallbacks', () => {
   it('builds sanitized highlight card metadata with nickname only (never email/IDs), best moment, and intact canonical challenge link', () => {
-    expect(APP_VERSION_LABEL).toBe('Alpha 1.9.4');
+    expect(APP_VERSION_LABEL).toMatch(/^Alpha 1\.9\./);
 
     const engine = new OrbitSnapEngine({
       persist: false,
