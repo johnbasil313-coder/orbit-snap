@@ -300,18 +300,17 @@
           </div>
 
           <div class="score-hero">
-            <div class="score-label">SCORE</div>
+            <div id="result-score-label" class="score-label">SCORE</div>
             <div id="final-score" class="final-score">0</div>
+            <div id="medal-row" class="medal-row hidden">
+              <span id="medal-badge" class="medal-badge"></span>
+              <span id="medal-label" class="medal-label"></span>
+            </div>
             <div class="hero-badges">
               <div id="new-best-tag" class="new-best-tag hidden">★ NEW BEST ★</div>
               <div id="rank-badge" class="rank-badge hidden">🏆 #1 TOP 3</div>
               <div id="classic-saved-tag" class="classic-saved-tag hidden">CLASSIC SAVED: 0</div>
             </div>
-          </div>
-
-          <div id="medal-row" class="medal-row hidden">
-            <span id="medal-badge" class="medal-badge"></span>
-            <span id="medal-label" class="medal-label"></span>
           </div>
 
           <div class="stats-grid">
@@ -330,19 +329,11 @@
             </div>
           </div>
 
-          <div id="shot-strip-wrap" class="shot-strip-wrap hidden" aria-label="Run shot history">
-            <div class="shot-strip-header">
-              <span id="shot-strip-label" class="shot-strip-label">RUN LOG</span>
-              <span id="shot-strip-count" class="shot-strip-count">0 SHOTS</span>
-            </div>
-            <div id="shot-strip" class="shot-strip"></div>
-          </div>
-
           <button
             id="run-progress-strip"
             class="run-progress-strip"
             type="button"
-            aria-label="View run XP and next unlock"
+            aria-label="Open Pilot Progress for rewards and Star Atlas"
           >
             <div class="run-progress-top">
               <span id="run-xp-badge" class="run-xp-badge">LVL 1 • +0 XP</span>
@@ -351,8 +342,6 @@
             <div class="xp-bar-track" aria-hidden="true">
               <div id="run-xp-fill" class="xp-bar-fill" style="width: 0%"></div>
             </div>
-            <div id="run-atlas-goal" class="run-atlas-goal">✦ ATLAS: LYRA SPARK • 3 PERFECTS LEFT</div>
-            <div id="run-progress-chips" class="run-progress-chips hidden"></div>
           </button>
 
           <div class="card-actions">
@@ -362,32 +351,30 @@
             <button id="retry-btn" class="primary-btn" type="button">
               TAP TO RETRY
             </button>
-            <button id="challenge-btn" class="challenge-cta-btn hidden" type="button">
-              ⚔️ CHALLENGE FRIEND — RACE MY GHOST
-            </button>
-            <button
-              id="replay-btn"
-              class="replay-cta-btn hidden"
-              type="button"
-              aria-label="Watch Snap Replay of your best moment"
-            >
-              ▶ SNAP REPLAY
-            </button>
+            <div class="result-social">
+              <button id="challenge-btn" class="challenge-cta-btn hidden" type="button">
+                ⚔️ CHALLENGE FRIEND — RACE MY GHOST
+              </button>
+              <button
+                id="replay-btn"
+                class="replay-cta-btn hidden"
+                type="button"
+                aria-label="Watch Snap Replay of your best moment"
+              >
+                ▶ SNAP REPLAY
+              </button>
+              </div>
             <p id="challenge-fairness-note" class="fairness-note hidden"></p>
             <div class="secondary-row secondary-row-3">
-              <button id="highlight-card-btn" class="secondary-btn highlight-btn" type="button">
-                🖼 CARD
-              </button>
+              <button id="highlight-card-btn" class="secondary-btn highlight-btn" type="button">CARD</button>
               <button id="share-btn" class="secondary-btn" type="button">
                 SHARE
               </button>
               <button id="gameover-top3-btn" class="secondary-btn" type="button">
                 TOP 3
               </button>
+              <button id="menu-btn" class="secondary-btn" type="button">HOME</button>
             </div>
-            <button id="menu-btn" class="ghost-link-btn" type="button">
-              HOME &amp; ORBS
-            </button>
           </div>
           <p id="share-toast" class="share-toast hidden" role="status"></p>
         </div>
