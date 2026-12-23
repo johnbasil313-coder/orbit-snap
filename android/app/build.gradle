@@ -32,6 +32,8 @@ android {
         // debug/release variants contain no ad SDK and never issue an ad request.
         adsBeta {
             initWith debug
+            debuggable false
+            minifyEnabled false
             matchingFallbacks = ['debug']
         }
         release {
