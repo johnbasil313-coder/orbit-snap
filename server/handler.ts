@@ -43,7 +43,7 @@ export default async function handler(req:IncomingMessage & {body?:unknown},res:
       const rows=data.docs.map(doc=>doc.data()).filter(d=>d.verified===true).map(d=>({
         displayName:d.displayName,score:d.score,countryCode:d.countryCode,verified:true
       }));
-      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'public, s-maxage=15'});
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
       return res.end(JSON.stringify(rows));
     }catch{return reply(503,'unavailable')}
   }

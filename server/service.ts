@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import type {Firestore} from 'firebase-admin/firestore';
 import {sanitizePublicDisplayName} from '../src/game/leaderboardRanking';
 import {sanitizeCountryCode} from '../src/game/cloudConfig';
@@ -20,8 +20,8 @@ export async function execute(db:Firestore,uid:string,body:Record<string,unknown
     }
     if(body.consent!==true) return 'private';
     if(op==='begin'){
-      const course={seed:body.seed,mode:body.mode,orb:body.orb,issued:now} as Ticket;
-      if(!validCourse(course)||now-state.last<1500) return 'unavailable';
+      const course={seed:body.seed,mode:body.mode,orb:body.orb,issued:now,recovery:body.recovery===true && body.mode==="endless"} as Ticket;
+      if(!validCourse(course)||now-state.last<250) return 'unavailable';
       for(const [key,val] of Object.entries(state.tickets)) if(now-val.issued>1200000) delete state.tickets[key];
       const keys=Object.keys(state.tickets);
       if(keys.length>=5) delete state.tickets[keys.sort((a,b)=>state.tickets[a].issued-state.tickets[b].issued)[0]];
@@ -34,9 +34,20 @@ export async function execute(db:Firestore,uid:string,body:Record<string,unknown
     const key=body.ticket;
     if(op!=='finish'||typeof key!=='string'||!Object.hasOwn(state.tickets,key)) return 'expired';
     const ticket=state.tickets[key];
+    const trace=body.steps;
+    const digest=(steps:unknown[])=>createHash('sha256').update(JSON.stringify(steps)).digest('hex');
+    // Bind later submissions to the same verified run. A duplicate cannot consume a continuation.
+    if(ticket.prefix){
+      const {length,digest:prior}=ticket.prefix;
+      if(!Array.isArray(trace)||trace[length]!==-2||digest(trace.slice(0,length))!==prior) return 'expired';
+    }
     delete state.tickets[key];
     const result=replay(ticket,body.steps,now);
     if(!result || result.score!==body.score){tx.set(profile,state);return 'invalid'}
+    if(body.continuable===true && ticket.mode==='endless' && Array.isArray(trace) &&
+       trace.filter(v=>v===-2).length<2){
+      state.tickets[key]={...ticket,prefix:{length:trace.length,digest:digest(trace)}};
+    }
     const {board,score}=result;
     const id=state.ids[board]??randomUUID();
     const ref=entry(board,id);
