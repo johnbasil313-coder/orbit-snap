@@ -408,22 +408,17 @@ export function extractChallengeTokenFromUrl(rawUrl: string): string | null {
     return null;
   }
   try {
-    const parsed = new URL(rawUrl, CHALLENGE_WEB_ORIGIN);
-    const queryToken = parsed.searchParams.get('challenge');
-    if (queryToken) return queryToken;
-
-    // orbitsnap://challenge/<token> -> host === 'challenge', pathname === '/<token>'
-    if (parsed.protocol === `${CHALLENGE_APP_SCHEME}:` && parsed.hostname === 'challenge') {
-      const seg = parsed.pathname.replace(/^\/+/, '').split('/')[0];
-      return seg ? decodeURIComponent(seg) : null;
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password || parsed.hash) return null;
+    if (parsed.protocol === `${CHALLENGE_APP_SCHEME}:` && parsed.host === 'challenge') {
+      return !parsed.search && /^\/[^/]+$/.test(parsed.pathname)
+        ? decodeURIComponent(parsed.pathname.slice(1)) : null;
     }
-
-    // https://.../challenge/<token>
-    const match = parsed.pathname.match(/\/challenge\/([^/?#]+)/);
-    if (match?.[1]) {
-      return decodeURIComponent(match[1]);
-    }
-    return null;
+    if (parsed.origin !== CHALLENGE_WEB_ORIGIN || parsed.protocol !== 'https:') return null;
+    const tokens = parsed.searchParams.getAll('challenge');
+    if (tokens.length) return parsed.pathname === '/' && tokens.length === 1 ? tokens[0] || null : null;
+    const match = parsed.pathname.match(/^\/challenge\/([^/]+)\/?$/);
+    return match ? decodeURIComponent(match[1]) : null;
   } catch {
     return null;
   }
