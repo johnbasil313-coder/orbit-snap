@@ -4,10 +4,23 @@ import {getUtcDateString} from './leaderboardRanking';
 
 export function rankingClient(user:()=>CloudAuthUser|null, notify:(message:string)=>void,
     enabled=import.meta.env.VITE_ORBIT_RANK_ENABLED==='1') {
-  let consent:CloudAuthUser|null=null;
-  type Run={owner:CloudAuthUser; steps:number[]; ticket:Promise<string>};
+  let generation=0;
+  const preference=(owner:CloudAuthUser)=>'orbit.rank.private.v1.'+owner.uid;
+  const privateUsers=new Set<string>();
+  type Run={owner:CloudAuthUser; steps:number[]; ticket:Promise<string>; queue:Promise<void>; generation:number};
   let active:Run|null=null;
-  const opted=()=>enabled && !!consent && consent===user();
+  function opted(){
+    const owner=user();
+    if(!enabled || !owner || privateUsers.has(owner.uid)) return false;
+    try{return typeof localStorage==='undefined'||localStorage.getItem(preference(owner))!=='1'}
+    catch{return false}
+  }
+  function setPrivate(owner:CloudAuthUser,off:boolean){
+    active=null;
+    generation++;
+    if(off)privateUsers.add(owner.uid);else privateUsers.delete(owner.uid);
+    try{localStorage.setItem(preference(owner),off?'1':'0')}catch{/* In-memory opt-out still applies. */}
+  }
   async function send(owner:CloudAuthUser,body:Record<string,unknown>):Promise<string>{
     const abort=new AbortController();
     const timeout=setTimeout(()=>abort.abort(),12000);
@@ -22,14 +35,16 @@ export function rankingClient(user:()=>CloudAuthUser|null, notify:(message:strin
     }catch{return 'unavailable'}finally{clearTimeout(timeout)}
   }
   const observer:RunObserver={
-    start(mode,seed,orb){
+    start(mode,seed,orb,recovery=false){
       active=null;
-      if(!opted()||!consent||mode==='challenge')return;
+      const owner=user();
+      if(!opted()||!owner||mode==='challenge')return;
       if(mode==='daily' && seed!=='daily-'+getUtcDateString()){
         notify('Daily saved locally. This course differs from today’s UTC board.');
         return;
       }
-      active={owner:consent,steps:[],ticket:send(consent,{op:'begin',consent:true,seed,mode,orb})};
+      active={owner,steps:[],generation,queue:Promise.resolve(),
+        ticket:send(owner,{op:'begin',consent:true,seed,mode,orb,recovery})};
     },
     input(v){
       if(!active)return;
@@ -39,27 +54,34 @@ export function rankingClient(user:()=>CloudAuthUser|null, notify:(message:strin
   };
   return {observer,enabled,opted,
     toggle(){
-      active=null;
-      consent=enabled&&!opted()?user():null;
+      const owner=user();
+      if(!enabled||!owner)return false;
+      setPrivate(owner,opted());
       return opted();
     },
     async remove(){
       const owner=user();
-      consent=null; active=null;
-      return enabled && !!owner && (await send(owner,{op:'remove'}))==='removed';
+      if(!enabled||!owner)return false;
+      setPrivate(owner,true);
+      return (await send(owner,{op:'remove'}))==='removed';
     },
-    async finish(score:number,assisted:boolean,name:string,country:string){
+    async finish(score:number,continuable:boolean,name:string,country:string){
       const run=active;
-      active=null;
-      if(!run||!opted()||assisted||score<=0)return;
-      const ticket=await run.ticket;
-      if(!opted()||run.owner!==consent)return;
-      const result=/^[a-f0-9-]{36}$/.test(ticket)?
-        await send(run.owner,{op:'finish',consent:true,ticket,steps:run.steps,score,name,country}):ticket;
-      if(!opted()||run.owner!==consent)return;
-      if(result==='accepted')notify('Global best updated • '+score);
-      else if(result==='login')notify('Sign in again to submit scores.');
-      else if(result!=='unchanged')notify('Local record kept. Global score could not be verified.');
+      if(!run||!opted()||score<=0)return;
+      // Snapshot each crash before a revive can append frames. Serialize responses per run.
+      const steps=run.steps.slice();
+      const current=()=>run.generation===generation && opted() && run.owner===user();
+      run.queue=run.queue.then(async()=>{
+        const ticket=await run.ticket;
+        if(!current())return;
+        const result=/^[a-f0-9-]{36}$/.test(ticket)?
+          await send(run.owner,{op:'finish',consent:true,ticket,steps,score,name,country,continuable}):ticket;
+        if(!current())return;
+        if(result==='accepted')notify('Global best updated: '+score);
+        else if(result==='login')notify('Sign in again to submit scores.');
+        else if(result!=='unchanged')notify('Local record kept. Global score could not be verified.');
+      });
+      return run.queue;
     }
   };
 }

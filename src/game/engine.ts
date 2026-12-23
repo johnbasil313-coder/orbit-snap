@@ -136,7 +136,7 @@ import type {
 export type EventListener = (event: GameEvent) => void;
 
 export interface RunObserver {
-  start(mode: GameMode, seed: string, orb: OrbSkinId): void;
+  start(mode: GameMode, seed: string, orb: OrbSkinId, recovery?: boolean): void;
   input(value: number): void;
 }
 export interface EngineOptions {
@@ -896,6 +896,7 @@ export class OrbitSnapEngine {
       this.stats.shards -= cost;
     }
 
+    this.observer?.input(-2); // Successful revive, before the countdown begins
     this.revivesUsedThisRun += 1;
     this.phase = 'playing';
     this.paused = false;
@@ -1201,7 +1202,8 @@ export class OrbitSnapEngine {
     this.pickupRng =
       this.customPickupRng ?? createSeededRngFromString(`orbit-snap-pickup-${this.runSeed}`);
 
-    if (nextPhase === 'playing') this.observer?.start(this.mode, this.runSeed, getEffectiveOrbId(this.stats));
+    if (nextPhase === 'playing') this.observer?.start(this.mode, this.runSeed, getEffectiveOrbId(this.stats),
+      this.mode === 'endless' && this.enableFirstRunRecovery && !this.stats.firstRunRecoveryUsed);
     this.phase = nextPhase;
     this.paused = false;
     this.runHadOnboardingPending = !this.stats.onboardingCompleted;

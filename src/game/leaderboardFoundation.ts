@@ -209,7 +209,7 @@ export class FirestoreGlobalLeaderboardProvider {
     if(import.meta.env.VITE_ORBIT_RANK_ENABLED==='1'){
       try{
         const resp=await this.fetchImpl('https://orbit-snap-nine.vercel.app/api/leaderboard?board='+encodeURIComponent(boardId),
-          {credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
+          {credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
         if(!resp.ok) throw Error();
         const data=await resp.json();
         if(!Array.isArray(data)) throw Error();
