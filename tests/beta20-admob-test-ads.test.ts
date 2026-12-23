@@ -314,7 +314,7 @@ describe('Beta 2.0 — Native Google TEST rewarded ad flow (logic with fake nati
     expect(beta.retryButtonLabel).toBe('TRY AGAIN (FREE)');
     // Settings version label: Beta 2.0 Google TEST Ads ONLY on native adsBeta, Alpha preserved elsewhere
     expect(formatAppVersionLabel('Alpha 1.9.7', true)).toBe(
-      'Orbit Snap • Beta 2.1.3 • Google TEST Ads'
+      'Orbit Snap • Beta 2.2.1 • Google TEST Ads'
     );
     expect(formatAppVersionLabel('Alpha 1.9.7', false)).toBe('Orbit Snap • Alpha 1.9.7');
     expect(formatAdCopyForBeta('3 simulated rewarded ads to keep forever', true)).toBe(
