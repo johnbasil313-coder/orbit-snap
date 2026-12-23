@@ -36,9 +36,9 @@ export default async function handler(req:IncomingMessage & {body?:unknown},res:
   if(process.env.VERCEL_ENV!=='production'||process.env.ORBIT_RANK_ENABLED!=='1') return reply(503,'disabled');
   if(req.method==='GET'){
     const board=new URL(req.url??'/','https://localhost').searchParams.get('board');
-    if(!board || !['classic_endless','daily_'+getUtcDateString(new Date())].includes(board)) return reply(400,'invalid');
+    if(!board || !['classic_endless','revived_endless','daily_'+getUtcDateString(new Date())].includes(board)) return reply(400,'invalid');
     try{
-      const data=await rankings().collection('leaderboards').doc(board).collection('entries')
+      const data=await rankings().collection('leaderboards').doc(board==='classic_endless'?'classic_v2':board).collection('entries')
         .orderBy('sortKey').limit(10).get();
       const rows=data.docs.map(doc=>doc.data()).filter(d=>d.verified===true).map(d=>({
         displayName:d.displayName,score:d.score,countryCode:d.countryCode,verified:true

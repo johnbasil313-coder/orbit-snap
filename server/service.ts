@@ -48,7 +48,10 @@ export async function execute(db:Firestore,uid:string,body:Record<string,unknown
        trace.filter(v=>v===-2).length<2){
       state.tickets[key]={...ticket,prefix:{length:trace.length,digest:digest(trace)}};
     }
-    const {board,score}=result;
+    const {score}=result;
+    // The original classic_endless collection mixed revivals and first crashes.
+    // Keep it linked for deletion, but separate from the new Classic leaderboard.
+    const board=result.board==='classic_endless'?'classic_v2':result.board;
     const id=state.ids[board]??randomUUID();
     const ref=entry(board,id);
     const previous=(await tx.get(ref)).data();

@@ -46,5 +46,5 @@ export function replay(t: Ticket, steps: unknown, now: number) {
     } else game.update(step);
   }
   if (game.phase !== 'gameover' || game.score <= 0) return null;
-  return {board:getGlobalBoardId(t.mode,date),score:game.score};
+  return {board:game.revivesUsedThisRun>0?'revived_endless' as const:getGlobalBoardId(t.mode,date),score:game.score};
 }
