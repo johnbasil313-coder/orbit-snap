@@ -67,7 +67,7 @@ it('binds tickets to the user, verifies scores, keeps the best and removes only 
  expect(publicRows()).toHaveLength(1);
  expect(docs.has('/rankProfiles/'+user)).toBe(false);
 });
-it('does not publish guest, private, assisted or challenge runs',async()=>{
+it('does not publish guest, private, signed-out or challenge runs',async()=>{
  const fetch=vi.fn(async()=>({ok:true,json:async()=>({result:'a'.repeat(36)})}));
  vi.stubGlobal('fetch',fetch);
  try{
@@ -76,13 +76,91 @@ it('does not publish guest, private, assisted or challenge runs',async()=>{
   const c=rankingClient(()=>logged?owner:null,()=>{},true);
   const {t}=roundTrip('endless');
   const begin=()=>c.observer.start(t.mode,t.seed,t.orb);
-  c.toggle();begin();logged=true;begin();
+  c.toggle();begin();logged=true;
+  expect(c.opted()).toBe(true);
+  c.toggle();begin();
   expect(fetch).not.toHaveBeenCalled();
   c.toggle();c.observer.start('challenge',t.seed,t.orb);
   expect(fetch).not.toHaveBeenCalled();
-  begin();await c.finish(10,true,'test','IN');
+  begin();c.toggle();await c.finish(10,true,'test','IN');c.toggle();
   expect(fetch).toHaveBeenCalledTimes(1);
   begin();logged=false;await c.finish(10,false,'test','IN');
   expect(fetch).toHaveBeenCalledTimes(2);
+ }finally{vi.unstubAllGlobals()}
+});
+it('replays both ad and shard revives, updates one best and rejects reused tickets',async()=>{
+ const {db,docs}=fakeDatabase();
+ const {t}=roundTrip('endless');
+ const steps:number[]=[];
+ const game=new OrbitSnapEngine({persist:false,enableStartInputGuard:true,replaySeed:t.seed,
+  observer:{start(){},input(v){steps.push(v)}}});
+ game.stats.onboardingCompleted=true;
+ game.stats.shards=100;
+ game.startRunInMode('endless');
+ const ticket=await execute(db,'pilot',{version:1,op:'begin',consent:true,...t},t.issued);
+ const best=()=>[...docs].filter(([p])=>p.startsWith('/leaderboards/')).map(([,v])=>v.score);
+ for(const [i,target] of [5,20,45].entries()){
+  for(let f=0;f<12000 && game.phase==='playing';f++){
+   game.update(1/60);
+   if(game.phase==='playing'&&game.orb.mode==='orbit'&&game.startGuardTimer===0&&
+     (game.score<target?game.getAimAlignment().perfectAligned:!game.getAimAlignment().aligned))game.handleTap();
+  }
+  expect(game.phase).toBe('gameover');
+  expect(game.score).toBeGreaterThanOrEqual(target);
+  const finish={version:1,op:'finish',consent:true,continuable:game.canReviveCurrentRun(),
+   name:'Pilot',country:'IN',steps:[...steps],score:game.score,ticket};
+  expect(await execute(db,'pilot',finish,t.issued+800000)).toBe('accepted');
+  expect(best()).toEqual([game.score]);
+  expect(await execute(db,'pilot',finish,t.issued+800001)).toBe('expired');
+  if(i<2)expect(game.reviveRun(i===0?'ad':'shards').ok).toBe(true);
+ }
+ expect(replay(t,[...steps,-2],t.issued+800000)).toBeNull();
+});
+it('keeps opt-out across restart on this device and separate by account',()=>{
+ const map=new Map();
+ vi.stubGlobal('localStorage',{getItem:(k:string)=>map.get(k),setItem:(k:string,v:string)=>map.set(k,v)});
+ try{
+  const c=(uid:string)=>rankingClient(()=>({uid,provider:'google',idToken:'test',displayName:null}),()=>{},true);
+  expect(c('A').toggle()).toBe(false);
+  expect(c('A').opted()).toBe(false);
+  expect(c('B').opted()).toBe(true);
+  expect(c('A').toggle()).toBe(true);
+ }finally{vi.unstubAllGlobals()}
+});
+it('sends successive game scores through the real client and keeps the highest after retry',async()=>{
+ const {db,docs}=fakeDatabase();
+ const owner={uid:'repeat',provider:'google' as const,idToken:'test',displayName:null};
+ let now=Date.now();
+ const results:string[]=[];
+ vi.stubGlobal('fetch',async (_:string,options:RequestInit)=>{
+  const body=JSON.parse(String(options.body));
+  const result=await execute(db,owner.uid,body,now);
+  if(body.op==='finish')results.push(result);
+  return {ok:true,json:async()=>({result})};
+ });
+ try{
+  const c=rankingClient(()=>owner,()=>{},true);
+  const game=new OrbitSnapEngine({persist:false,enableFirstRunRecovery:true,enableStartInputGuard:true,
+    observer:c.observer,replaySeed:'abc123'});
+  game.stats.onboardingCompleted=true;
+  let finished:Promise<void>|undefined;
+  game.onEvent(e=>{if(e.type==='crash')finished=c.finish(game.score,game.canReviveCurrentRun(),'Pilot','IN')});
+  let best=0;
+  for(const target of [11,50,90,5]){
+   game.startRunInMode('endless');
+   finished=undefined;
+   for(let f=0;f<25000 && game.phase==='playing';f++){
+    now+=17;
+    game.update(1/60);
+    if(game.phase==='playing'&&game.orb.mode==='orbit'&&game.startGuardTimer===0&&
+      (game.score<target?game.getAimAlignment().perfectAligned:!game.getAimAlignment().aligned))game.handleTap();
+   }
+   expect(finished).toBeDefined();
+   await finished;
+   expect(game.score).toBeGreaterThanOrEqual(target);
+   best=Math.max(best,game.score);
+   expect([...docs].filter(([p])=>p.startsWith('/leaderboards/')).map(([,d])=>d.score)).toEqual([best]);
+  }
+  expect(results).toEqual(['accepted','accepted','accepted','unchanged']);
  }finally{vi.unstubAllGlobals()}
 });
