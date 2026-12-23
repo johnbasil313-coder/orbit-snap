@@ -35,6 +35,9 @@ export interface OrbitSnapGoogleAuthNativePlugin {
     displayName?: string | null;
     googleId?: string | null;
   }>;
+  storeSession?(options:{data:string}):Promise<void>;
+  loadSession?():Promise<{data?:string}>;
+  clearSession?():Promise<void>;
   signOut(): Promise<{ ok: boolean }>;
 }
 
@@ -128,12 +131,87 @@ export interface FirebaseAdapterDeps {
  * - On Web (when configured): uses host Google Identity Services bridge if installed.
  * - When unconfigured: stays strictly inactive (`isConfigured() === false`) and never invokes native auth or network.
  */
+interface NativeSession {
+  project:string; uid:string; name:string|null; refresh:string; token:string; expires:number;
+}
 export class FirebaseConfigGatedAdapter implements CloudAuthProvider, CloudSaveStore {
   private readonly status: CloudConfigStatus;
   private readonly isNativePlatformFn: () => boolean;
   private readonly nativePlugin: OrbitSnapGoogleAuthNativePlugin;
   private readonly fetchImpl: typeof fetch;
   private currentUser: CloudAuthUser | null = null;
+  private generation=0;
+  private session: NativeSession|null=null;
+  private renewal:Promise<void>|null=null;
+  public sessionNotice='';
+  private async persistSession(value:NativeSession){
+    this.session=value;
+    try{
+      if(!this.nativePlugin.storeSession)throw Error();
+      await this.nativePlugin.storeSession({data:JSON.stringify(value)});
+      this.sessionNotice='';
+    }catch{this.sessionNotice='Signed in for this session only. Device storage unavailable.'}
+  }
+
+  public restoreSession():Promise<void>{
+    if(!this.isConfigured()||!this.isNativePlatformFn()||!this.nativePlugin.loadSession)return Promise.resolve();
+    if(this.renewal)return this.renewal;
+    const generation=this.generation;
+    const work=this.resumeNative(generation).finally(()=>{if(this.renewal===work)this.renewal=null});
+    this.renewal=work;
+    return work;
+  }
+  private async resumeNative(generation:number){
+    const cfg=this.status.config!;
+    try{
+      let saved=this.session;
+      if(!saved){
+        const {data}=await this.nativePlugin.loadSession!();
+        if(!data||this.generation!==generation)return;
+        const item=JSON.parse(data) as NativeSession;
+        if(item.project!==cfg.projectId || !item.uid || !item.token || !item.refresh ||
+          !Number.isFinite(item.expires))throw Error();
+        saved=item;
+        this.session=saved;
+      }
+      if(saved.expires<=Date.now()+300000){
+        const controller=new AbortController();
+        const timer=setTimeout(()=>controller.abort(),6000);
+        try{
+          const resp=await this.fetchImpl('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(cfg.apiKey),{
+            method:'POST',redirect:'error',credentials:'omit',signal:controller.signal,
+            headers:{'Content-Type':'application/x-www-form-urlencoded'},
+            body:new URLSearchParams({grant_type:'refresh_token',refresh_token:saved.refresh}).toString()
+          });
+          const data=await resp.json();
+          if(this.generation!==generation)return;
+          if(!resp.ok && ['TOKEN_EXPIRED','USER_DISABLED','USER_NOT_FOUND','INVALID_REFRESH_TOKEN','INVALID_GRANT'].includes(data.error?.message)){
+            this.currentUser=null;
+            this.session=null;
+            this.sessionNotice='Google session expired. Sign in again before playing for rankings.';
+            await this.nativePlugin.clearSession?.();
+            return;
+          }
+          if(!resp.ok || data.user_id!==saved.uid || !data.id_token || !(Number(data.expires_in)>0))throw Error();
+          saved={...saved,token:data.id_token,refresh:data.refresh_token||saved.refresh,expires:Date.now()+Number(data.expires_in)*1000};
+          await this.persistSession(saved);
+        }finally{clearTimeout(timer)}
+      }
+      if(generation!==this.generation)return;
+      // Preserve object identity for an in-progress ranked run during token rotation.
+      if(this.currentUser?.uid===saved.uid)Object.assign(this.currentUser,{idToken:saved.token});
+      else this.currentUser={uid:saved.uid,provider:'google',displayName:saved.name,idToken:saved.token};
+    }catch{
+      if(generation!==this.generation)return;
+      if(this.session && this.session.expires>Date.now()){
+        const v=this.session;
+        if(!this.currentUser)this.currentUser={uid:v.uid,provider:'google',displayName:v.name,idToken:v.token};
+        return;
+      }
+      this.currentUser=null;
+      this.sessionNotice='Could not reconnect. Scores stay local until Google reconnects.';
+    }
+  }
 
   constructor(status?: CloudConfigStatus, deps: FirebaseAdapterDeps = {}) {
     this.status = status ?? resolveCloudConfig();
@@ -237,12 +315,23 @@ export class FirebaseConfigGatedAdapter implements CloudAuthProvider, CloudSaveS
       return { ok: false, reason: `Firebase auth rejected sign-in (HTTP ${resp.status})` };
     }
     const data = (await resp.json()) as {
+      refreshToken?: string; expiresIn?: string;
       localId?: string;
       idToken?: string;
       displayName?: string;
     };
     if (!data.localId || !data.idToken) {
       return { ok: false, reason: 'Firebase auth response missing uid or idToken' };
+    }
+    this.generation++;
+    this.sessionNotice='';
+    this.session=null;
+    if(this.isNativePlatformFn() && this.nativePlugin.storeSession){
+      await this.nativePlugin.clearSession?.();
+      if(data.refreshToken){
+        await this.persistSession({project:cfg.projectId,uid:data.localId,name:data.displayName??fallbackName,
+          token:data.idToken,refresh:data.refreshToken,expires:Date.now()+(Number(data.expiresIn)||3600)*1000});
+      }else this.sessionNotice='Sign-in will last for this session only.';
     }
     this.currentUser = {
       uid: data.localId,
@@ -254,7 +343,11 @@ export class FirebaseConfigGatedAdapter implements CloudAuthProvider, CloudSaveS
   }
 
   public async signOut(): Promise<void> {
+    this.generation++;
+    this.session=null;
+    this.sessionNotice='';
     this.currentUser = null;
+    if(this.isNativePlatformFn())await this.nativePlugin.clearSession?.();
     if (this.status.configured && this.isNativePlatformFn()) {
       try {
         await this.nativePlugin.signOut();
@@ -602,6 +695,17 @@ export class CloudBackupManager {
 
   private emit(): void {
     this.callbacks.onStateChange?.(this.getState());
+  }
+
+  public reflectSession(message:string):void{
+    const user=this.auth.getCurrentUser();
+    if(user && this.state.user?.uid===user.uid)return;
+    if(!user && !this.state.user && !message)return;
+    this.state.mode=user?'signed_in':this.auth.isConfigured()?'signed_out':'local_only';
+    this.state.user=user?{uid:user.uid,displayName:user.displayName}:null;
+    this.state.pendingConflict=null;
+    this.state.lastMessage=message || 'Google account reconnected.';
+    this.emit();
   }
 
   public async signIn(): Promise<{ ok: boolean; message: string }> {

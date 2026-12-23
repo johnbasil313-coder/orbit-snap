@@ -22,7 +22,7 @@ import type { AssistReason, GameMode } from './types';
 export const GLOBAL_TOP_LIMIT = 10;
 export const UTC_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-export type CompetitiveBoardId = 'classic_endless' | `daily_${string}`;
+export type CompetitiveBoardId = 'classic_endless' | 'revived_endless' | `daily_${string}`;
 
 export interface VerifiedRunRecord {
   readonly runId: string;
@@ -109,7 +109,7 @@ export function getGlobalBoardId(
 
 export function isValidGlobalBoardId(boardId: unknown): boardId is CompetitiveBoardId {
   if (typeof boardId !== 'string') return false;
-  if (boardId === 'classic_endless') return true;
+  if (boardId === 'classic_endless' || boardId === 'revived_endless') return true;
   if (boardId.startsWith('daily_')) {
     return isRealUtcCalendarDate(boardId.slice('daily_'.length));
   }
