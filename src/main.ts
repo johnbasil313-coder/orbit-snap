@@ -387,7 +387,10 @@ const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
 const shareToast = mustGet<HTMLParagraphElement>('share-toast');
 
 const cloudAdapter = new FirebaseConfigGatedAdapter();
-const ranked = rankingClient(()=>cloudAdapter.getCurrentUser(), message=>showGlobalToast(message));
+const ranked = rankingClient(()=>cloudAdapter.getCurrentUser(), message=>{
+  showGlobalToast(message);
+  if(activeModal==='records' && activeRecordsScope==='global') void refreshGlobalLeaderboard();
+});
 const engine = new OrbitSnapEngine({ requireExplicitPlayStart: true, observer:ranked.observer });
 const qaToolsEnabled = (() => {
   const params = new URLSearchParams(window.location.search);
@@ -797,7 +800,7 @@ function renderSettingsCloudSection(): void {
     settingsCloudBadge.textContent = 'GUEST';
     settingsCloudBadge.classList.add('signed-out');
     settingsCloudMsg.textContent =
-      'Playing locally as a guest. Sign in with Google to back up or restore your progress across devices.';
+      'Google saves progress and shares nickname, optional country and best scores by default. Turn off in Global Top 10.';
     settingsSigninBtn.classList.remove('hidden');
     settingsSigninBtn.disabled = false;
     settingsSigninBtn.textContent = 'CONTINUE WITH GOOGLE';
@@ -901,7 +904,7 @@ function renderCloudPanel(): void {
     ? 'Opted in for public rankings'
     : 'New submissions off';
   cloudLeaderboardNote.textContent = globalLeaderboard.isConfigured()
-    ? `Global Top 10 shows verified Classic & UTC Daily boards. Privacy: ${optInLabel}.`
+    ? `Global Top 10 shows verified Endless & UTC Daily boards. Privacy: ${optInLabel}.`
     : `Global Top 10 is offline right now; Local Top 3 is always available. Privacy: ${optInLabel}.`;
 
   // Keep Pilot note free of confusing "guest" text while signed in with Google
@@ -2178,7 +2181,7 @@ function renderGlobalOptInRow(): void {
   const previewName = engine.stats.guestNickname || 'PILOT';
   const previewCountry = engine.stats.countryCode ? ` (${engine.stats.countryCode})` : '';
   globalOptinDesc.textContent = !ranked.enabled ? 'Read only. Publishing is disabled in this build.'
-    : optedIn ? `Sharing clean scores as ${previewName}${previewCountry} this session. Tap to stop.`
+    : optedIn ? `Publishing best scores as ${previewName}${previewCountry}, including revives. Tap to stop.`
     : 'Opt in to send run timings for verification and publish nickname, country if set and best score. Previous entries remain until removed.';
 }
 
@@ -2197,7 +2200,7 @@ function renderGlobalLeaderboardView(): void {
   globalBoardLabel.textContent =
     activeGlobalBoard === 'daily'
       ? `UTC DAILY • ${utcToday} UTC`
-      : 'CLASSIC ENDLESS • VERIFIED TOP 10';
+      : 'ENDLESS • VERIFIED TOP 10';
   globalRefreshBtn.disabled = globalBoardLoading;
   renderGlobalOptInRow();
 
@@ -2253,7 +2256,7 @@ function renderGlobalLeaderboardView(): void {
     subLine.textContent =
       activeGlobalBoard === 'daily'
         ? `Verified UTC Daily • ${utcToday}`
-        : 'Verified Classic Endless';
+        : 'Verified Endless including revives';
 
     meta.append(mainLine, subLine);
 
@@ -3069,7 +3072,7 @@ function handleIncomingChallenge(
 
 engine.onEvent((event) => {
   if (event.type === 'crash') {
-    void ranked.finish(engine.score, engine.getAssistReasons().length>0,
+    void ranked.finish(engine.score, engine.canReviveCurrentRun(),
       engine.stats.guestNickname, engine.stats.countryCode);
   }
   sound.handleEvent(event);
@@ -3814,7 +3817,7 @@ globalOptinBtn.addEventListener('click', (e) => {
   const next=ranked.toggle();
   renderGlobalOptInRow();
   renderCloudPanel();
-  showGlobalToast(next?'Sharing enabled for this session.':'New submissions stopped. Existing entries remain.');
+  showGlobalToast(next?'Sharing enabled on this device.':'New submissions stopped. Existing entries remain.');
 });
 
 mustGet<HTMLButtonElement>('rank-remove').addEventListener('click',async e=>{
