@@ -117,6 +117,8 @@ it('replays both ad and shard revives, updates one best and rejects reused ticke
     expect([...docs].find(([path])=>path.startsWith('/leaderboards/revived_endless/'))?.[1].score).toBe(game.score);
   }
   expect(await execute(db,'pilot',finish,t.issued+800001)).toBe('expired');
+  // Simulate the visible prompt and a long ad before resuming the same course.
+  for(let f=0;f<1800 && i<2;f++)game.update(1/60);
   if(i<2)expect(game.reviveRun(i===0?'ad':'shards').ok).toBe(true);
  }
  expect(replay(t,[...steps,-2],t.issued+800000)).toBeNull();
