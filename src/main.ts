@@ -67,13 +67,12 @@ import { PerformanceMonitor } from './game/performance';
 import {
   ACHIEVEMENTS,
   COSMETIC_AURAS,
-  getCosmeticAuraDef,
   getLevelProgress,
   getNextUnlockInfo,
   isAuraUnlocked,
 } from './game/progression';
 import { OrbitSnapRenderer } from './game/renderer';
-import { deliverShareOrCopy, formatShareCard, formatShotGrid } from './game/share';
+import { deliverShareOrCopy, formatShareCard } from './game/share';
 import {
   SnapReplayPlayer,
   SnapReplayRecorder,
@@ -260,6 +259,7 @@ const scShardsBtn = mustGet<HTMLButtonElement>('sc-shards-btn');
 const scRetryBtn = mustGet<HTMLButtonElement>('sc-retry-btn');
 const scFinishBtn = mustGet<HTMLButtonElement>('sc-finish-btn');
 
+const resultScoreLabel = mustGet<HTMLDivElement>('result-score-label');
 const finalScoreEl = mustGet<HTMLDivElement>('final-score');
 const newBestTag = mustGet<HTMLDivElement>('new-best-tag');
 const rankBadge = mustGet<HTMLDivElement>('rank-badge');
@@ -273,16 +273,10 @@ const finalBestEl = mustGet<HTMLSpanElement>('final-best');
 const finalStreakEl = mustGet<HTMLSpanElement>('final-streak');
 const finalShardsEl = mustGet<HTMLSpanElement>('final-shards');
 const finalRunShardsEl = mustGet<HTMLSpanElement>('final-run-shards');
-const shotStripWrap = mustGet<HTMLDivElement>('shot-strip-wrap');
-const shotStripLabel = mustGet<HTMLSpanElement>('shot-strip-label');
-const shotStripCount = mustGet<HTMLSpanElement>('shot-strip-count');
-const shotStripEl = mustGet<HTMLDivElement>('shot-strip');
 const runProgressStrip = mustGet<HTMLButtonElement>('run-progress-strip');
 const runXpBadge = mustGet<HTMLSpanElement>('run-xp-badge');
 const runNextUnlock = mustGet<HTMLSpanElement>('run-next-unlock');
 const runXpFill = mustGet<HTMLDivElement>('run-xp-fill');
-const runAtlasGoal = mustGet<HTMLDivElement>('run-atlas-goal');
-const runProgressChips = mustGet<HTMLDivElement>('run-progress-chips');
 const atlasCelebrationBanner = mustGet<HTMLDivElement>('atlas-celebration-banner');
 const retryBtn = mustGet<HTMLButtonElement>('retry-btn');
 
@@ -2899,8 +2893,8 @@ function syncUI(snap: GameSnapshot): void {
       challengeResultScores.textContent = gap.scoreLine;
       newBestTag.classList.add('hidden');
       retryBtn.textContent = 'REMATCH RIVAL';
-      menuBtn.textContent = 'EXIT CHALLENGE';
-      challengeBtn.textContent = '⚔️ CHALLENGE BACK (SAME COURSE)';
+      menuBtn.textContent = 'EXIT';
+      challengeBtn.textContent = 'CHALLENGE BACK';
       challengeBtn.disabled = false;
       challengeBtn.classList.toggle('hidden', snap.score <= 0);
       challengeFairnessNote.classList.add('hidden');
@@ -2909,19 +2903,14 @@ function syncUI(snap: GameSnapshot): void {
       newBestTag.textContent = snap.mode === 'daily' ? '★ NEW DAILY BEST ★' : '★ NEW CLASSIC BEST ★';
       newBestTag.classList.toggle('hidden', !snap.isNewBest || snap.revivesUsed > 0);
       retryBtn.textContent = 'TAP TO RETRY';
-      menuBtn.textContent = 'HOME & ORBS';
+      menuBtn.textContent = 'HOME';
 
       if (snap.score > 0 && (snap.runAssisted || snap.revivesUsed > 0)) {
-        challengeBtn.textContent = '⚔️ GHOST CHALLENGE (CLEAN RUNS ONLY)';
-        challengeBtn.disabled = true;
-        challengeBtn.classList.remove('hidden');
-        const reasonLabels = snap.assistReasons.map((r) =>
-          r === 'chrono' ? 'Chrono Crystal' : r === 'revive' ? 'Revive' : 'Free Save'
-        );
-        challengeFairnessNote.textContent = `Ghost links & Classic records exclude assisted/revived runs (${reasonLabels.join(' + ')}) to keep rankings fair.`;
+        challengeBtn.classList.add('hidden');
+        challengeFairnessNote.textContent = 'Assisted run · No ghost or Classic ranking';
         challengeFairnessNote.classList.remove('hidden');
       } else {
-        challengeBtn.textContent = '⚔️ CHALLENGE FRIEND — RACE MY GHOST';
+        challengeBtn.textContent = 'CHALLENGE FRIEND';
         challengeBtn.disabled = false;
         challengeBtn.classList.toggle('hidden', !canShareFairGhost);
         challengeFairnessNote.classList.add('hidden');
@@ -2932,8 +2921,10 @@ function syncUI(snap: GameSnapshot): void {
 
     // Optional Snap Replay button (strictly user-initiated, never autoplays; hidden on short/zero runs)
     const replayClip = snapReplayRecorder.getBestClip();
-    if (replayClip && snap.score > 0) {
-      replayBtn.textContent = `▶ SNAP REPLAY • ${replayClip.label}`;
+    if (replayClip && snap.score > 0 &&
+        replayClip.kind !== 'perfect' && replayClip.kind !== 'best_landing') {
+      replayBtn.textContent = '▶ REPLAY';
+      replayBtn.setAttribute('aria-label', 'Replay ' + replayClip.label);
       replayBtn.classList.remove('hidden');
     } else {
       replayBtn.classList.add('hidden');
@@ -2947,40 +2938,24 @@ function syncUI(snap: GameSnapshot): void {
       medalRow.classList.add('hidden');
     }
 
-    if (snap.shotHistory.length > 0) {
-      shotStripWrap.classList.remove('hidden');
-      shotStripLabel.textContent =
-        snap.mode === 'daily'
-          ? `DAILY ${snap.dailyDate}`
-          : snap.mode === 'challenge' && snap.challenge
-            ? `VS ${snap.challenge.challengerName}`
-            : 'RUN LOG';
-      shotStripLabel.classList.toggle('daily', snap.mode === 'daily');
-      const total = snap.shotHistory.length;
-      shotStripCount.textContent = `${total} ${total === 1 ? 'EVENT' : 'EVENTS'}`;
-      shotStripEl.textContent = formatShotGrid(snap.shotHistory, 10, 20);
-    } else {
-      shotStripWrap.classList.add('hidden');
-    }
+    resultScoreLabel.textContent =
+      snap.mode === 'daily' ? `DAILY ${snap.dailyDate} \u00b7 SCORE` : 'SCORE';
 
     // Alpha 1.2: Clear Run XP + Next Unlock strip (works even below personal best)
     const lvlInfo = getLevelProgress(snap.xp);
-    const nextUnlock = getNextUnlockInfo(engine.stats);
     const prog = snap.lastRunProgression;
     const leveledUp = Boolean(prog?.leveledUp);
     runProgressStrip.classList.toggle('leveled', leveledUp);
-    if (prog && prog.totalXpGained > 0) {
-      runXpBadge.textContent = leveledUp
-        ? `★ LEVEL UP! LVL ${lvlInfo.level} (+${prog.totalXpGained} XP)`
-        : `LVL ${lvlInfo.level} • +${prog.totalXpGained} XP`;
-    } else {
-      runXpBadge.textContent = `LVL ${lvlInfo.level} • ${lvlInfo.xpIntoLevel}/${lvlInfo.xpForNext} XP`;
-    }
-    runNextUnlock.textContent = `NEXT: ${nextUnlock.label} (${nextUnlock.detail})`;
+    const earned = prog?.totalXpGained ?? 0;
+    const rewards = prog ? prog.completedMissionTitles.length +
+      prog.unlockedAchievementNames.length + prog.newlyUnlockedAuras.length : 0;
+    runXpBadge.textContent = `${leveledUp ? '↑ ' : ''}LVL ${lvlInfo.level} · +${earned} XP`;
+    runNextUnlock.textContent = rewards
+      ? `${rewards} REWARD${rewards === 1 ? '' : 'S'} ›`
+      : `${lvlInfo.xpForNext - lvlInfo.xpIntoLevel} XP TO LVL ${lvlInfo.level + 1} ›`;
     runXpFill.style.width = `${Math.round(lvlInfo.ratio * 100)}%`;
 
-    // Alpha 1.9.6: Compact Star Atlas goal in existing results strip (visible even on low/0 scores)
-    const atlasSummary = getStarAtlasProgress(engine.stats.totalPerfects);
+    // Atlas details live in Pilot Progress. Keep one-time celebrations.
     if (!isSecondChanceActive()) {
       const newlyLitNow = detectNewlyCompletedConstellations(
         runAtlasBaselinePerfects,
@@ -3013,44 +2988,6 @@ function syncUI(snap: GameSnapshot): void {
       }
     }
 
-    if (runAtlasNewlyCompletedNames.length > 0) {
-      const latestName = runAtlasNewlyCompletedNames[runAtlasNewlyCompletedNames.length - 1];
-      runAtlasGoal.textContent = atlasSummary.allCompleted
-        ? `✦ STAR ATLAS COMPLETE! (${atlasSummary.completedCount}/${atlasSummary.totalCount})`
-        : `✦ LIT ${latestName.toUpperCase()}! • NEXT: ${atlasSummary.nextTarget!.def.name.toUpperCase()} (${atlasSummary.remainingForNext} LEFT)`;
-    } else {
-      runAtlasGoal.textContent = atlasSummary.compactResultsLabel;
-    }
-
-    runProgressChips.innerHTML = '';
-    for (const constName of runAtlasNewlyCompletedNames) {
-      const chip = document.createElement('span');
-      chip.className = 'progress-chip gold';
-      chip.textContent = `✦ ${constName}`;
-      runProgressChips.appendChild(chip);
-    }
-    if (prog) {
-      for (const title of prog.completedMissionTitles) {
-        const chip = document.createElement('span');
-        chip.className = 'progress-chip';
-        chip.textContent = `✓ ${title}`;
-        runProgressChips.appendChild(chip);
-      }
-      for (const name of prog.unlockedAchievementNames) {
-        const chip = document.createElement('span');
-        chip.className = 'progress-chip gold';
-        chip.textContent = `🏅 ${name}`;
-        runProgressChips.appendChild(chip);
-      }
-      for (const auraId of prog.newlyUnlockedAuras) {
-        const auraDef = getCosmeticAuraDef(auraId);
-        const chip = document.createElement('span');
-        chip.className = 'progress-chip gold';
-        chip.textContent = `✨ AURA: ${auraDef.name}`;
-        runProgressChips.appendChild(chip);
-      }
-    }
-    runProgressChips.classList.toggle('hidden', runProgressChips.childElementCount === 0);
   } else {
     shareToast.classList.add('hidden');
   }
