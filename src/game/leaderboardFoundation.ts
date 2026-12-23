@@ -169,7 +169,7 @@ export class FirestoreGlobalLeaderboardProvider {
   }
 
   public isConfigured(): boolean {
-    return this.status.configured && this.status.config !== null;
+    return import.meta.env.VITE_ORBIT_RANK_ENABLED==='1' || this.status.configured && this.status.config !== null;
   }
 
   /** Client writes to global leaderboards are ALWAYS denied */
@@ -195,17 +195,6 @@ export class FirestoreGlobalLeaderboardProvider {
       };
     }
 
-    if (!this.status.configured || !this.status.config) {
-      return {
-        status: 'not_configured',
-        boardId,
-        entries: [],
-        message:
-          'Global Top 10 is unavailable in offline mode. Your Local Top 3 continues working offline.',
-        fetchedAt: null,
-      };
-    }
-
     if (!this.isOnlineFn()) {
       return {
         status: 'offline',
@@ -217,6 +206,32 @@ export class FirestoreGlobalLeaderboardProvider {
     }
 
     const safeLimit = Math.max(1, Math.min(GLOBAL_TOP_LIMIT, Math.floor(limit)));
+    if(import.meta.env.VITE_ORBIT_RANK_ENABLED==='1'){
+      try{
+        const resp=await this.fetchImpl('https://orbit-snap-nine.vercel.app/api/leaderboard?board='+encodeURIComponent(boardId),
+          {credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
+        if(!resp.ok) throw Error();
+        const data=await resp.json();
+        if(!Array.isArray(data)) throw Error();
+        const entries:PublicLeaderboardRow[]=data.filter(d=>d?.verified===true && Number.isInteger(d.score) && d.score>0 && d.score<=100000)
+          .slice(0,safeLimit).map((d,i)=>({rank:i+1,displayName:sanitizePublicDisplayName(d.displayName),
+            countryCode:sanitizeCountryCode(d.countryCode),score:d.score,boardId,verified:true}));
+        return {entries,boardId,status:entries.length?'ready':'empty',message:entries.length?'Verified scores':'No verified scores yet.',fetchedAt:new Date().toISOString()};
+      }catch{
+        return {entries:[],boardId,status:'unavailable',message:'Global Top 10 is temporarily unavailable.',fetchedAt:null};
+      }
+    }
+    if (!this.status.configured || !this.status.config) {
+      return {
+        status: 'not_configured',
+        boardId,
+        entries: [],
+        message:
+          'Global Top 10 is unavailable in offline mode. Your Local Top 3 continues working offline.',
+        fetchedAt: null,
+      };
+    }
+
     const { projectId, apiKey } = this.status.config;
     const url =
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}` +

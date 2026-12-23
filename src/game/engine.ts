@@ -135,7 +135,13 @@ import type {
 
 export type EventListener = (event: GameEvent) => void;
 
+export interface RunObserver {
+  start(mode: GameMode, seed: string, orb: OrbSkinId): void;
+  input(value: number): void;
+}
 export interface EngineOptions {
+  observer?: RunObserver;
+  replaySeed?: string;
   rng?: () => number;
   /** Optional dedicated RNG for Endless pickup spawns (never touches seeded course RNG) */
   pickupRng?: () => number;
@@ -290,7 +296,11 @@ export class OrbitSnapEngine {
   private shootingStarCooldown = 6.5;
   private listeners = new Set<EventListener>();
 
+  private readonly observer?: RunObserver;
+  private readonly replaySeed?: string;
   constructor(options: EngineOptions = {}) {
+    this.observer = options.observer;
+    this.replaySeed = options.replaySeed;
     this.hasCustomRng = typeof options.rng === 'function';
     this.customPickupRng = options.pickupRng;
     this.todayFn = options.todayFn ?? getTodayDateString;
@@ -1183,7 +1193,7 @@ export class OrbitSnapEngine {
       this.runSeed = `daily-${this.stats.dailyDate}`;
       this.rng = createCourseRng(this.runSeed);
     } else {
-      this.runSeed = generateRunSeed(this.baseRng);
+      this.runSeed = this.replaySeed ?? generateRunSeed(this.baseRng);
       this.rng = this.hasCustomRng ? this.baseRng : createCourseRng(this.runSeed);
     }
 
@@ -1191,6 +1201,7 @@ export class OrbitSnapEngine {
     this.pickupRng =
       this.customPickupRng ?? createSeededRngFromString(`orbit-snap-pickup-${this.runSeed}`);
 
+    if (nextPhase === 'playing') this.observer?.start(this.mode, this.runSeed, getEffectiveOrbId(this.stats));
     this.phase = nextPhase;
     this.paused = false;
     this.runHadOnboardingPending = !this.stats.onboardingCompleted;
@@ -1569,6 +1580,7 @@ export class OrbitSnapEngine {
   }
 
   public launchOrb(): void {
+    this.observer?.input(-1);
     const ring = this.getCurrentRing();
     const next = this.getNextRing();
     const tangent = getTangentVector(this.orb.angle, ring.direction);
@@ -1626,6 +1638,7 @@ export class OrbitSnapEngine {
   public update(rawDt: number): void {
     if (this.paused) return;
     const dt = clamp(rawDt, 0, 0.05);
+    if (this.phase === 'playing' && dt > 0) this.observer?.input(dt);
     this.elapsed += dt;
 
     if (this.startGuardTimer > 0) {

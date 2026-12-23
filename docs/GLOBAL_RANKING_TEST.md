@@ -1,0 +1,15 @@
+# Orbit Snap · Global scores test branch
+
+Baseline 7591c5d. Built independently of the Play packaging workspace. Preserve its Settings links, support pages, Android build variant and manifest when integrating. No Firebase admin credentials belong in the repository or client. Never relax the direct-write denial.
+
+## Scope
+- GET /api/leaderboard?board=classic_endless or daily_YYYY-MM-DD (today UTC) returns only the verified top ten. POST requires a Google sign-in. No historical uploads.
+- VITE_ORBIT_RANK_ENABLED=1 is a public build switch. Default off. Sign in, open Global records and opt in per session. A first crash can count before revival. No later revived scores. Recovery, Chrono and challenge runs are excluded. Local Daily and UTC boards must agree on the date or the run stays local.
+- The verifier recomputes gameplay with the game engine. It does not establish human play, prove cosmetic ownership, or prevent chosen seeds. Server-issued random courses, orb entitlement verification or neutral ranked perks, stronger abuse controls, and moderation need review before public launch.
+- Public fields include displayName, optional country, score and verified marker. Internal sortKey orders equal scores by time then random record ID. One personal best per board. Private rankProfiles/{uid} holds random record IDs and up to five tickets. Replays processed in memory. Tickets valid 20 minutes, pruned on reuse. At most 90 daily results per user plus Classic. Stopping submissions preserves existing entries. Remove public scores deletes the profile and linked rows. Include this data in deletion workflow before removing an Auth user. Update the privacy notice and Data safety worksheet before enabling.
+
+## Staging checklist
+1. Run npm ci, npm test, npm run build and npm run build:rank. Regenerate api/leaderboard.mjs after changing the engine or server. Keep firebase-admin server only. Confirm test costs, quotas and API rate limiting. The built handler serves /api/leaderboard and permits the Android origin https://localhost and the existing Vercel production URL. Keep live builds disabled during staging.
+2. Use Vercel production only with ORBIT_RANK_PROJECT_NUMBER=430313125306 and ORBIT_RANK_ENABLED=1. Build clients with VITE_ORBIT_RANK_ENABLED=1. Firebase Auth verifies orbit-snap-f64ee tokens. The orbit-prod/vercel identity grants Firestore data access only in orbit-snap-rankings. No keys. Keep direct access denied.
+3. For staging use a dedicated client build targeting the staging API instead of the hardcoded live hostname. Build with firebasealpha settings and the public switch. Verify authentication, Start, first miss, ranking, equal score, retry, UTC crossover, opt-out and remove in two disposable accounts. Confirm anonymous users cannot write or enumerate private records. Do not inject fixture rows into real boards. Verify offline, disabled API and expired sign-in retain local scores.
+4. Only after approval integrate the reviewed branch into the Play packaging workspace and rebuild Android. Recheck signed APK/AAB, privacy pages, deletion flow and Google sign-in with the intended package certificates.

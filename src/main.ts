@@ -1,3 +1,4 @@
+import { rankingClient } from './game/rankingClient';
 import './styles.css';
 import { SimulatedRewardedAdController, type SimulatedAdPlacement } from './game/ads';
 import {
@@ -385,7 +386,9 @@ const gameoverTop3Btn = mustGet<HTMLButtonElement>('gameover-top3-btn');
 const menuBtn = mustGet<HTMLButtonElement>('menu-btn');
 const shareToast = mustGet<HTMLParagraphElement>('share-toast');
 
-const engine = new OrbitSnapEngine({ requireExplicitPlayStart: true });
+const cloudAdapter = new FirebaseConfigGatedAdapter();
+const ranked = rankingClient(()=>cloudAdapter.getCurrentUser(), message=>showGlobalToast(message));
+const engine = new OrbitSnapEngine({ requireExplicitPlayStart: true, observer:ranked.observer });
 const qaToolsEnabled = (() => {
   const params = new URLSearchParams(window.location.search);
   return params.get('qa') === '1' || params.get('analytics') === '1';
@@ -416,7 +419,7 @@ if (nativeAdsBeta) {
   shopAdDisclaimer.innerHTML =
     'All ads are <strong>Google TEST Ads</strong> — opt-in, cancellable &amp; zero forced ads.';
 }
-const cloudAdapter = new FirebaseConfigGatedAdapter();
+
 const globalLeaderboard = new FirestoreGlobalLeaderboardProvider(cloudAdapter.getConfigStatus());
 const sound = new SoundEngine(
   engine.stats.muted,
@@ -894,9 +897,9 @@ function renderCloudPanel(): void {
       'Optional backup & restore only — playing offline never requires an account.';
   }
 
-  const optInLabel = engine.stats.leaderboardOptIn
+  const optInLabel = ranked.opted()
     ? 'Opted in for public rankings'
-    : 'Private by default (nothing shared)';
+    : 'New submissions off';
   cloudLeaderboardNote.textContent = globalLeaderboard.isConfigured()
     ? `Global Top 10 shows verified Classic & UTC Daily boards. Privacy: ${optInLabel}.`
     : `Global Top 10 is offline right now; Local Top 3 is always available. Privacy: ${optInLabel}.`;
@@ -2166,15 +2169,17 @@ function renderShopModal(): void {
 }
 
 function renderGlobalOptInRow(): void {
-  const optedIn = engine.stats.leaderboardOptIn;
+  const optedIn = ranked.opted();
+  globalOptinBtn.disabled = !ranked.enabled;
+  mustGet<HTMLButtonElement>('rank-remove').hidden=!ranked.enabled||!cloudAdapter.getCurrentUser();
   globalOptinBtn.textContent = optedIn ? 'OPTED IN' : 'PRIVATE';
   globalOptinBtn.classList.toggle('equipped', optedIn);
   globalOptinBtn.setAttribute('aria-pressed', String(optedIn));
   const previewName = engine.stats.guestNickname || 'PILOT';
   const previewCountry = engine.stats.countryCode ? ` (${engine.stats.countryCode})` : '';
-  globalOptinDesc.textContent = optedIn
-    ? `Opted in: shares ${previewName}${previewCountry} & verified score only (never emails or internal IDs).`
-    : 'Private by default • Your nickname and score stay local until you explicitly opt in.';
+  globalOptinDesc.textContent = !ranked.enabled ? 'Read only. Publishing is disabled in this build.'
+    : optedIn ? `Sharing clean scores as ${previewName}${previewCountry} this session. Tap to stop.`
+    : 'Opt in to send run timings for verification and publish nickname, country if set and best score. Previous entries remain until removed.';
 }
 
 function renderGlobalLeaderboardView(): void {
@@ -3063,6 +3068,10 @@ function handleIncomingChallenge(
 }
 
 engine.onEvent((event) => {
+  if (event.type === 'crash') {
+    void ranked.finish(engine.score, engine.getAssistReasons().length>0,
+      engine.stats.guestNickname, engine.stats.countryCode);
+  }
   sound.handleEvent(event);
 
   // Native/Web Haptics (respecting PB cues toggle for PB proximity alerts)
@@ -3801,14 +3810,21 @@ globalRefreshBtn.addEventListener('click', (e) => {
 
 globalOptinBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  const next = engine.setLeaderboardOptIn(!engine.stats.leaderboardOptIn);
+  if(!cloudAdapter.getCurrentUser()){showGlobalToast('Sign in with Google first.');return}
+  const next=ranked.toggle();
   renderGlobalOptInRow();
   renderCloudPanel();
-  showGlobalToast(
-    next
-      ? 'Global Top 10 opt-in saved (shares display name, score & optional country only)'
-      : 'Global Top 10 set to Private (scores stay local only)'
-  );
+  showGlobalToast(next?'Sharing enabled for this session.':'New submissions stopped. Existing entries remain.');
+});
+
+mustGet<HTMLButtonElement>('rank-remove').addEventListener('click',async e=>{
+  e.stopPropagation();
+  if(!window.confirm('Remove all your public scores and stop sharing? Private saves stay intact.'))return;
+  const removed=await ranked.remove();
+  renderGlobalOptInRow();
+  renderCloudPanel();
+  showGlobalToast(removed?'Public entries removed.':'Removal unconfirmed. Sign in again and retry.');
+  if(removed) void refreshGlobalLeaderboard();
 });
 
 recordsTabEndless.addEventListener('click', (e) => {
