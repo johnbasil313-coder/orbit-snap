@@ -1699,6 +1699,8 @@ export class OrbitSnapEngine {
       ) {
         this.emit({ type: 'stateChange', snapshot: this.getSnapshot() });
       }
+      // The replay has no frames during the revive prompt or ad. Keep course physics frozen.
+      return;
     } else if (this.phase === 'playing' && this.orb.alive) {
       this.runElapsed += dt;
     }

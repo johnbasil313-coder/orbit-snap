@@ -320,7 +320,7 @@ export function describeNativeAdFailure(kind: NativeAdFailureKind | undefined): 
  */
 export function formatAppVersionLabel(baseVersionLabel: string, isNativeBeta: boolean): string {
   return isNativeBeta
-    ? 'Orbit Snap • Beta 2.1.2 • Google TEST Ads'
+    ? 'Orbit Snap • Beta 2.1.3 • Google TEST Ads'
     : `Orbit Snap • ${baseVersionLabel}`;
 }
 
