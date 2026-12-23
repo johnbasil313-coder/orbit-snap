@@ -1,6 +1,17 @@
 package com.orbitsnap.game;
 
 import android.app.Activity;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.AtomicFile;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.credentials.ClearCredentialStateRequest;
@@ -156,5 +167,65 @@ public class OrbitSnapGoogleAuthPlugin extends Plugin {
                     }
                 }
         );
+    }
+
+    private static final String SESSION_KEY = "orbit.firebase.session.v1";
+    private AtomicFile sessionFile() {
+        return new AtomicFile(new File(getContext().getNoBackupFilesDir(), "firebase-session-v1"));
+    }
+    private SecretKey sessionKey(boolean create) throws Exception {
+        KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        SecretKey key = (SecretKey) keys.getKey(SESSION_KEY, null);
+        if (key != null || !create) return key;
+        KeyGenerator gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        gen.init(new KeyGenParameterSpec.Builder(SESSION_KEY,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+        return gen.generateKey();
+    }
+    @PluginMethod
+    public synchronized void storeSession(PluginCall call) {
+        String data = call.getString("data");
+        if (data == null || data.length() > 32768) { call.reject("Invalid session"); return; }
+        AtomicFile file = sessionFile();
+        FileOutputStream out = null;
+        try {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE, sessionKey(true));
+            byte[] iv = c.getIV();
+            if (iv.length != 12) throw new IllegalStateException();
+            byte[] encrypted = c.doFinal(data.getBytes(StandardCharsets.UTF_8));
+            out = file.startWrite();
+            out.write(iv);
+            out.write(encrypted);
+            file.finishWrite(out);
+            call.resolve();
+        } catch (Exception failure) {
+            if (out != null) file.failWrite(out);
+            call.reject("Unable to remember sign-in");
+        }
+    }
+    @PluginMethod
+    public synchronized void loadSession(PluginCall call) {
+        AtomicFile file = sessionFile();
+        JSObject result = new JSObject();
+        try {
+            if (file.getBaseFile().exists()) {
+                byte[] bytes = file.readFully();
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, sessionKey(false), new GCMParameterSpec(128, bytes, 0, 12));
+                result.put("data", new String(c.doFinal(bytes, 12, bytes.length - 12), StandardCharsets.UTF_8));
+            }
+            call.resolve(result);
+        } catch (Exception failure) { call.reject("Unable to restore sign-in"); }
+    }
+    @PluginMethod
+    public synchronized void clearSession(PluginCall call) {
+        AtomicFile file = sessionFile();
+        file.delete();
+        if (file.getBaseFile().exists()) { call.reject("Unable to remove sign-in"); return; }
+        call.resolve();
     }
 }
