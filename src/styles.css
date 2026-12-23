@@ -2903,7 +2903,12 @@ body {
 }
 
 .global-board-tabs {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.global-board-tabs .modal-tab {
+  min-width: 0;
+  padding-inline: 3px;
+  font-size: clamp(10px, 3vw, 14px);
 }
 
 .global-board-meta {

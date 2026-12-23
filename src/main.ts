@@ -201,6 +201,7 @@ const recordsDateSelect = mustGet<HTMLSelectElement>('records-date-select');
 const recordsList = mustGet<HTMLDivElement>('records-list');
 const pbCuesToggleBtn = mustGet<HTMLButtonElement>('pb-cues-toggle-btn');
 const globalTabClassic = mustGet<HTMLButtonElement>('global-tab-classic');
+const globalTabRevived = mustGet<HTMLButtonElement>('global-tab-revived');
 const globalTabDaily = mustGet<HTMLButtonElement>('global-tab-daily');
 const globalBoardLabel = mustGet<HTMLSpanElement>('global-board-label');
 const globalRefreshBtn = mustGet<HTMLButtonElement>('global-refresh-btn');
@@ -474,7 +475,7 @@ let runCelebratedBest = false;
 let atlasCelebrationTimeout: number | null = null;
 let activeRecordsScope: 'local' | 'global' = 'local';
 let activeRecordsTab: 'endless' | 'revived' | 'daily' = 'endless';
-let activeGlobalBoard: 'classic' | 'daily' = 'classic';
+let activeGlobalBoard: 'classic' | 'revived' | 'daily' = 'classic';
 let selectedDailyRecordDate = engine.stats.dailyDate;
 let globalBoardLoading = false;
 let globalBoardResult: GlobalLeaderboardResult | null = null;
@@ -904,7 +905,7 @@ function renderCloudPanel(): void {
     ? 'Opted in for public rankings'
     : 'New submissions off';
   cloudLeaderboardNote.textContent = globalLeaderboard.isConfigured()
-    ? `Global Top 10 shows verified Endless & UTC Daily boards. Privacy: ${optInLabel}.`
+    ? `Global Top 10 shows Classic, Revived and UTC Daily scores. Privacy: ${optInLabel}.`
     : `Global Top 10 is offline right now; Local Top 3 is always available. Privacy: ${optInLabel}.`;
 
   // Keep Pilot note free of confusing "guest" text while signed in with Google
@@ -2190,17 +2191,19 @@ function renderGlobalLeaderboardView(): void {
   const targetBoardId =
     activeGlobalBoard === 'daily'
       ? getGlobalBoardId('daily', utcToday)
-      : getGlobalBoardId('endless');
+      : activeGlobalBoard === 'revived' ? 'revived_endless' as const : getGlobalBoardId('endless');
 
   globalTabClassic.classList.toggle('active', activeGlobalBoard === 'classic');
   globalTabClassic.setAttribute('aria-selected', String(activeGlobalBoard === 'classic'));
+  globalTabRevived.classList.toggle('active',activeGlobalBoard==='revived');
+  globalTabRevived.setAttribute('aria-selected',String(activeGlobalBoard==='revived'));
   globalTabDaily.classList.toggle('active', activeGlobalBoard === 'daily');
   globalTabDaily.setAttribute('aria-selected', String(activeGlobalBoard === 'daily'));
 
   globalBoardLabel.textContent =
     activeGlobalBoard === 'daily'
       ? `UTC DAILY • ${utcToday} UTC`
-      : 'ENDLESS • VERIFIED TOP 10';
+      : activeGlobalBoard==='revived' ? 'REVIVED - TOP 10' : 'CLASSIC - TOP 10';
   globalRefreshBtn.disabled = globalBoardLoading;
   renderGlobalOptInRow();
 
@@ -2256,7 +2259,7 @@ function renderGlobalLeaderboardView(): void {
     subLine.textContent =
       activeGlobalBoard === 'daily'
         ? `Verified UTC Daily • ${utcToday}`
-        : 'Verified Endless including revives';
+        : activeGlobalBoard==='revived' ? 'Verified after revival' : 'Verified before revival';
 
     meta.append(mainLine, subLine);
 
@@ -2274,7 +2277,7 @@ async function refreshGlobalLeaderboard(): Promise<void> {
   const boardId =
     activeGlobalBoard === 'daily'
       ? getGlobalBoardId('daily', utcToday)
-      : getGlobalBoardId('endless');
+      : activeGlobalBoard === 'revived' ? 'revived_endless' as const : getGlobalBoardId('endless');
   const seq = ++globalFetchSeq;
   globalBoardLoading = true;
   renderGlobalLeaderboardView();
@@ -3271,11 +3274,16 @@ canvas.addEventListener('pointerdown', (e) => {
 
 // Home Dock buttons (ONLY deliberate activation of PLAY starts a run from Title)
 playBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-playBtn.addEventListener('click', (e) => {
+playBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   if (isAnyModalOpen() || engine.phase !== 'title') return;
   if (performance.now() < titlePlayGuardUntil) return;
   sound.unlock();
+  if(sessionPending){
+    await sessionPending;
+    if(isAnyModalOpen() || engine.phase!=='title')return;
+  }
+  if(cloudAdapter.sessionNotice && !cloudAdapter.getCurrentUser())showGlobalToast('Playing locally. Check Google sign-in in Settings.',true);
   engine.startSelectedMode();
 });
 
@@ -3800,6 +3808,11 @@ globalTabClassic.addEventListener('click', (e) => {
   void refreshGlobalLeaderboard();
 });
 
+globalTabRevived.addEventListener('click', (e) => {
+  e.stopPropagation();
+  activeGlobalBoard='revived';
+  void refreshGlobalLeaderboard();
+});
 globalTabDaily.addEventListener('click', (e) => {
   e.stopPropagation();
   activeGlobalBoard = 'daily';
@@ -4453,6 +4466,7 @@ function handleAppBackground(): void {
 }
 
 function handleAppForeground(): void {
+  void reconnectAccount();
   frameDriver.onForeground();
   analytics.resumeSession();
   if (!engine.paused && !frameDriver.isAdSuspended()) {
@@ -4486,6 +4500,21 @@ window.addEventListener('pagehide', () => {
   analytics.flushSession();
 });
 
+let sessionPending:Promise<void>|null=null;
+let lastAccountNotice='';
+function reconnectAccount(){
+  if(!isNativeApp() || !cloudAdapter.isConfigured())return;
+  if(sessionPending)return sessionPending;
+  sessionPending=cloudAdapter.restoreSession().then(()=>{
+    cloudManager.reflectSession(cloudAdapter.sessionNotice);
+    if(cloudAdapter.sessionNotice && lastAccountNotice!==cloudAdapter.sessionNotice){
+      showGlobalToast(cloudAdapter.sessionNotice,true);
+    }
+    lastAccountNotice=cloudAdapter.sessionNotice;
+    if(activeModal==='records')renderRecordsModal();
+  }).finally(()=>{sessionPending=null});
+  return sessionPending;
+}
 // Initial UI sync
 syncAudioIcons();
 syncUI(engine.getSnapshot());
@@ -4503,6 +4532,10 @@ if (
 ) {
   setWelcomeVisible(true);
 }
+
+void reconnectAccount();
+window.addEventListener('online',reconnectAccount);
+if(isNativeApp()) window.setInterval(()=>{if(!document.hidden)void reconnectAccount()},60000);
 
 initNativeBridge({
   onBackground: handleAppBackground,
