@@ -929,42 +929,6 @@ body {
   color: var(--cyan);
 }
 
-.shot-strip-wrap {
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(120, 210, 255, 0.16);
-}
-
-.shot-strip-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.shot-strip-label,
-.shot-strip-count {
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: var(--muted);
-}
-
-.shot-strip-label.daily {
-  color: var(--cyan);
-}
-
-.shot-strip {
-  font-size: 13.5px;
-  line-height: 1.45;
-  letter-spacing: 0.1em;
-  white-space: pre-line;
-  word-break: break-word;
-}
-
 .card-actions {
   display: flex;
   flex-direction: column;
@@ -1799,29 +1763,8 @@ body {
   overflow-wrap: anywhere;
 }
 
-.run-progress-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
 
-.progress-chip {
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  background: rgba(45, 255, 155, 0.14);
-  border: 1px solid rgba(45, 255, 155, 0.42);
-  color: #8bffc7;
-}
 
-.progress-chip.gold {
-  background: rgba(255, 225, 86, 0.16);
-  border-color: rgba(255, 225, 86, 0.5);
-  color: var(--gold);
-}
 
 .progress-hero-box {
   padding: 10px 12px;
@@ -1992,10 +1935,6 @@ body {
   }
   .stats-grid {
     margin-bottom: 7px;
-  }
-  .shot-strip-wrap {
-    margin-bottom: 7px;
-    padding: 6px 9px;
   }
   .run-progress-strip {
     margin-bottom: 8px;
@@ -3735,20 +3674,6 @@ body {
   animation: atlasPopIn 0.24s ease-out;
 }
 
-.run-atlas-goal {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  margin-top: 4px;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #9beeff;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .progress-tabs-5 {
   display: grid;
@@ -4128,18 +4053,6 @@ body {
   .stat-sub {
     font-size: 9px;
   }
-  .shot-strip-wrap {
-    margin-bottom: 5px;
-    padding: 4px 8px;
-    border-radius: 11px;
-  }
-  .shot-strip-header {
-    margin-bottom: 2px;
-  }
-  .shot-strip {
-    font-size: 12px;
-    line-height: 1.25;
-  }
   .run-progress-strip {
     margin-bottom: 6px;
     padding: 5px 8px 6px;
@@ -4151,20 +4064,6 @@ body {
   }
   .run-next-unlock {
     font-size: 9px;
-  }
-  .run-atlas-goal {
-    margin-top: 2px;
-    font-size: 9px;
-  }
-  .run-progress-chips {
-    gap: 3px;
-    margin-top: 2px;
-    max-height: 40px;
-    overflow-y: auto;
-  }
-  .progress-chip {
-    padding: 1.5px 6px;
-    font-size: 8.5px;
   }
   .gameover-card .card-actions {
     gap: 5px;
@@ -4245,4 +4144,81 @@ body {
   .snap-replay-canvas-wrap {
     max-height: 38dvh;
   }
+}
+
+/* Keep each decision on one row. Allow overflow only as a fallback for enlarged text. */
+.gameover-overlay {
+  --top-room: max(46px, calc(env(safe-area-inset-top) + 42px));
+  --bottom-room: max(8px, calc(env(safe-area-inset-bottom) + 6px));
+  padding: var(--top-room) 8px var(--bottom-room);
+}
+.gameover-overlay .gameover-card {
+  --space: clamp(5px, 1dvh, 10px);
+  width: min(390px, 96vw);
+  max-height: calc(100dvh - var(--top-room) - var(--bottom-room));
+  padding: clamp(10px, 2dvh, 19px) clamp(10px, 3.8vw, 18px);
+}
+.gameover-card .score-hero {
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  gap: 3px;
+  margin: var(--space) 0;
+}
+.gameover-card .final-score { font-size: clamp(38px, 7dvh, 64px); }
+.gameover-card .medal-row { margin: 0; padding: 3px 10px; }
+.gameover-card .hero-badges { margin: 0; gap: 4px; }
+.hero-badges:not(:has(> :not(.hidden))),
+.result-social:not(:has(> :not(.hidden))) { display: none; }
+.gameover-card .stats-grid, .gameover-card .run-progress-strip { margin-bottom: var(--space); }
+.gameover-card .stat-box { padding: clamp(5px, 1dvh, 10px) 3px; }
+.gameover-card .run-progress-strip { padding: 7px 10px; min-height: 40px; }
+.gameover-card .run-progress-top { justify-content: space-between; gap: 3px; }
+.gameover-card .card-actions { gap: var(--space); }
+.gameover-card .primary-btn { min-height: 48px; padding: 10px 6px; }
+.gameover-card .double-shards-btn { min-height: 38px; padding: 6px 3px; }
+.result-social { display: flex; gap: 6px; }
+.gameover-card .result-social button {
+  min-height: 42px;
+  width: auto;
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 7px 3px;
+  font-size: clamp(10px, 2.85vw, 12px);
+  letter-spacing: .045em;
+}
+.gameover-card .secondary-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.gameover-card .secondary-btn { padding: 6px 1px; min-height: 42px; letter-spacing: .035em; }
+.gameover-card .fairness-note { margin: 0; }
+.gameover-card .share-toast {
+  position: fixed;
+  inset: auto 5% 12%;
+  z-index: 8;
+  padding: 10px;
+  background: #0c152c;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  pointer-events: none;
+}
+@media (max-height: 690px) {
+  .gameover-card .score-hero { grid-template-columns: 1fr 1fr; gap: 2px; }
+  .gameover-card .score-label { grid-area: 1 / 1; letter-spacing: .06em; }
+  .gameover-card .final-score { grid-area: 2 / 1; }
+  .gameover-card .medal-row { grid-area: 1 / 2 / 3; }
+  .gameover-card .hero-badges { grid-column: 1 / -1; }
+  .gameover-card .score-hero:has(.medal-row.hidden) > :is(.score-label,.final-score) { grid-column: 1 / -1; }
+  .gameover-card .challenge-result-banner { padding: 4px; font-size: 10px; margin-top: 4px; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 550px) {
+  .gameover-overlay .gameover-card { width: min(760px, 97vw); display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; align-content: center; }
+  .gameover-card > :not(.card-actions) { grid-column: 1; }
+  .gameover-card .card-actions { grid-area: 1 / 2 / 9 / 3; justify-content: center; }
+}
+@media (max-height: 690px) {
+  .gameover-card .medal-row { gap: 4px; padding: 4px 6px; }
+  .gameover-card .medal-label { font-size: 10px; letter-spacing: .04em; }
+}
+@media (orientation: landscape) and (max-height: 390px) {
+  .gameover-overlay .gameover-card { padding-block: 6px; --space: 4px; align-content: start; }
+  .gameover-card .challenge-result-banner { font-size: 9px; padding: 2px; }
 }
