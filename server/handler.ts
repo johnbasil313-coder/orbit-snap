@@ -5,6 +5,9 @@ import {IdentityPoolClient} from 'google-auth-library';
 import {getVercelOidcToken} from '@vercel/oidc';
 import {getUtcDateString} from '../src/game/leaderboardRanking';
 
+import {createBudget} from './requestBudget';
+import {createHash} from 'node:crypto';
+const allowRequest = createBudget();
 let db:Firestore|undefined;
 function rankings(){
   const number=process.env.ORBIT_RANK_PROJECT_NUMBER;
@@ -34,6 +37,12 @@ export default async function handler(req:IncomingMessage & {body?:unknown},res:
   res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
   if(req.method==='OPTIONS'){res.writeHead(204);res.end();return}
   if(process.env.VERCEL_ENV!=='production'||process.env.ORBIT_RANK_ENABLED!=='1') return reply(503,'disabled');
+  const limited = () => {
+    res.setHeader('Retry-After','60');
+    return reply(429,'unavailable');
+  };
+  const ip = req.headers['x-vercel-forwarded-for'] ?? req.headers['x-real-ip'];
+  if(typeof ip==='string' && !allowRequest(req.method+':'+createHash('sha256').update(ip).digest('hex'),300)) return limited();
   if(req.method==='GET'){
     const board=new URL(req.url??'/','https://localhost').searchParams.get('board');
     if(!board || !['classic_endless','revived_endless','daily_'+getUtcDateString(new Date())].includes(board)) return reply(400,'invalid');
@@ -49,6 +58,7 @@ export default async function handler(req:IncomingMessage & {body?:unknown},res:
   }
   if(req.method!=='POST')return reply(405,'method');
   if(!req.headers.authorization?.startsWith('Bearer '))return reply(401,'login');
+  if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??'')) return reply(415,'invalid');
   if(!req.body || typeof req.body!=='object' || Array.isArray(req.body) ||
     Buffer.byteLength(JSON.stringify(req.body))>1800000) return reply(400,'invalid');
   try {
@@ -56,6 +66,7 @@ export default async function handler(req:IncomingMessage & {body?:unknown},res:
       initializeApp({projectId:'orbit-snap-f64ee'},'orbit-ranking');
     const token=await getAuth(app).verifyIdToken(req.headers.authorization.slice(7)).catch(()=>null);
     if(!token || token.firebase.sign_in_provider!=='google.com')return reply(401,'login');
+    if(!allowRequest('account:'+token.uid,90))return limited();
     const result=await execute(rankings(),token.uid,req.body as Record<string,unknown>,Date.now());
     return reply(200,result);
   }catch{return reply(503,'unavailable')}
