@@ -759,3 +759,57 @@ describe('Alpha 1.8 — Separate Competitive Leaderboard Foundation & Zero-PII R
     }
   });
 });
+describe('Android remembered Google session',()=>{
+ function setup(){
+  const cfg=resolveCloudConfig({
+    VITE_FIREBASE_API_KEY:'mock-firebase-api-key-unit-test',
+    VITE_FIREBASE_AUTH_DOMAIN:'orbit-snap-test.firebaseapp.com',
+    VITE_FIREBASE_PROJECT_ID:'orbit-snap-test',
+    VITE_FIREBASE_APP_ID:'1:999888777:android:abcdef123456',
+    VITE_GOOGLE_WEB_CLIENT_ID:'mock-web-client-id-unit-test',
+  });
+  let data:string|undefined;
+  const nativePlugin:OrbitSnapGoogleAuthNativePlugin={
+    isAvailable:async()=>({available:true,provider:'google'}),
+    signIn:vi.fn(async()=>({idToken:'google'})),signOut:async()=>({ok:true}),
+    storeSession:async v=>{data=v.data},loadSession:async()=>({data}),clearSession:async()=>{data=undefined}
+  };
+  const fetchImpl=vi.fn(async(url:RequestInfo|URL)=>new Response(JSON.stringify(String(url).includes('securetoken')?
+    {user_id:'pilot',id_token:'renewed',refresh_token:'rotated',expires_in:'3600'}:
+    {localId:'pilot',idToken:'first',refreshToken:'renew',expiresIn:'3600'})));
+  return {nativePlugin,fetchImpl,create:()=>new FirebaseConfigGatedAdapter(cfg,{nativePlugin,isNativePlatform:()=>true,fetchImpl}),
+    expire(){data=JSON.stringify({...JSON.parse(data!),expires:1})},saved:()=>data};
+ }
+ it('reopens without prompting, refreshes expired sessions once and respects sign-out',async()=>{
+  const s=setup();
+  expect((await s.create().signInWithGoogle()).ok).toBe(true);
+  const reopened=s.create();await reopened.restoreSession();
+  expect(reopened.getCurrentUser()?.idToken).toBe('first');
+  s.expire();
+  const next=s.create();await Promise.all([next.restoreSession(),next.restoreSession()]);
+  expect(next.getCurrentUser()?.idToken).toBe('renewed');
+  expect(s.saved()).toContain('rotated');
+  expect(s.nativePlugin.signIn).toHaveBeenCalledTimes(1);
+  expect(s.fetchImpl).toHaveBeenCalledTimes(2);
+  await next.signOut();
+  const last=s.create();await last.restoreSession();expect(last.getCurrentUser()).toBeNull();
+ });
+ it('keeps offline credentials for recovery and clears a revoked session',async()=>{
+  const s=setup();await s.create().signInWithGoogle();s.expire();
+  s.fetchImpl.mockRejectedValueOnce(Error('offline'));
+  const next=s.create();await next.restoreSession();
+  expect(next.getCurrentUser()).toBeNull();expect(s.saved()).toBeTruthy();
+  await next.restoreSession();expect(next.getCurrentUser()?.uid).toBe('pilot');
+  s.expire();s.fetchImpl.mockResolvedValueOnce(new Response(JSON.stringify({error:{message:'TOKEN_EXPIRED'}}),{status:400}));
+  const last=s.create();await last.restoreSession();expect(last.getCurrentUser()).toBeNull();expect(s.saved()).toBeUndefined();
+ });
+ it('cannot resurrect an account after sign-out during a background renewal',async()=>{
+  const s=setup();await s.create().signInWithGoogle();s.expire();
+  let resolve!:(r:Response)=>void;
+  s.fetchImpl.mockReturnValueOnce(new Promise<Response>(r=>{resolve=r}));
+  const next=s.create();const pending=next.restoreSession();
+  await vi.waitFor(()=>expect(s.fetchImpl).toHaveBeenCalledTimes(2));
+  await next.signOut();resolve(new Response(JSON.stringify({user_id:'pilot',id_token:'late',expires_in:'3600'})));
+  await pending;expect(next.getCurrentUser()).toBeNull();expect(s.saved()).toBeUndefined();
+ });
+});

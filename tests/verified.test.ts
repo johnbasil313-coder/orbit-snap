@@ -110,7 +110,12 @@ it('replays both ad and shard revives, updates one best and rejects reused ticke
   const finish={version:1,op:'finish',consent:true,continuable:game.canReviveCurrentRun(),
    name:'Pilot',country:'IN',steps:[...steps],score:game.score,ticket};
   expect(await execute(db,'pilot',finish,t.issued+800000)).toBe('accepted');
-  expect(best()).toEqual([game.score]);
+  const classic=[...docs].find(([path])=>path.startsWith('/leaderboards/classic_v2/'))?.[1].score;
+  expect(best()).toEqual(i===0?[game.score]:[classic,game.score]);
+  if(i>0){
+    expect(classic).toBeLessThan(game.score);
+    expect([...docs].find(([path])=>path.startsWith('/leaderboards/revived_endless/'))?.[1].score).toBe(game.score);
+  }
   expect(await execute(db,'pilot',finish,t.issued+800001)).toBe('expired');
   if(i<2)expect(game.reviveRun(i===0?'ad':'shards').ok).toBe(true);
  }
