@@ -1,11 +1,25 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.orbitsnap.game.alpha15test",
       "sha256_cert_fingerprints": [
         "73:EE:47:CE:5D:27:4F:6E:59:99:5D:55:B6:72:B7:EF:39:04:B9:12:AD:64:8D:F2:8B:66:CC:1C:89:61:38:51"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.fenvano.orbitsnap",
+      "sha256_cert_fingerprints": [
+        "2A:81:AC:CE:D0:EE:F1:31:24:8D:D7:55:41:1D:C9:10:BA:C0:EB:97:B1:AC:CE:92:23:60:7A:FE:82:FE:01:2A"
       ]
     }
   }
