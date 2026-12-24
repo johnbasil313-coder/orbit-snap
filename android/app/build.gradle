@@ -26,9 +26,15 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    sourceSets {
+        playTest {
+            java.srcDir 'src/adsBeta/java'
+            manifest.srcFile 'src/adsBeta/AndroidManifest.xml'
+        }
+    }
     buildTypes {
         // Beta 2.0: explicit AdMob TEST-ad build (Google sample IDs only). Built with `assembleAdsBeta`.
-        // The Google Mobile Ads SDK, its manifest app id and the native plugin exist ONLY in this build type;
+        // The Google Mobile Ads SDK, its manifest app id and the native plugin are shared with playTest;
         // debug/release variants contain no ad SDK and never issue an ad request.
         adsBeta {
             initWith debug
@@ -40,10 +46,18 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        playTest {
+            initWith release
+            minifyEnabled false
+            matchingFallbacks = ['release']
+            debuggable false
+            signingConfig null
+        }
     }
 }
 
 dependencies {
+    playTestImplementation "com.google.android.gms:play-services-ads:25.6.0"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
@@ -69,3 +83,4 @@ try {
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
+
