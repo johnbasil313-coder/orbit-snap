@@ -50,6 +50,17 @@ export class PerformanceMonitor {
   private slowStreak = 0;
   private fastStreak = 0;
   private frameCount = 0;
+  private postAdSamples = 0;
+  private postAdMisses = 0;
+  private recoveryHold = 0;
+
+  public beginAdRecovery(): void {
+    this.emaFrameMs = 16.67;
+    this.slowStreak = this.fastStreak = this.postAdMisses = 0;
+    this.postAdSamples = 12;
+    this.recoveryHold = 0;
+  }
+
 
   constructor(initialTier?: QualityTier) {
     this.tier = initialTier ?? PerformanceMonitor.detectInitialTier();
@@ -84,12 +95,27 @@ export class PerformanceMonitor {
    * Feeds a measured frame delta in milliseconds.
    * Returns true if the quality tier changed (so the renderer can update DPR).
    */
-  public recordFrame(dtMs: number): boolean {
+  public recordFrame(dtMs: number, activePlay = true): boolean {
+    if (!activePlay && (this.postAdSamples > 0 || this.recoveryHold > 0)) return false;
     if (!Number.isFinite(dtMs) || dtMs <= 0 || dtMs > 250) return false;
     this.frameCount += 1;
     // Exponential moving average over ~20 frames
     this.emaFrameMs = this.emaFrameMs * 0.9 + dtMs * 0.1;
 
+    // After a fullscreen ad, respond to a cluster of missed frames, not a single hitch.
+    if (this.postAdSamples > 0) {
+      this.postAdSamples--;
+      if (dtMs >= 30 && ++this.postAdMisses >= 4) {
+        this.postAdSamples = 0;
+        this.recoveryHold = 300;
+        if (this.tier !== 'low') {
+          this.tier = this.tier === 'high' ? 'medium' : 'low';
+          this.slowStreak = this.fastStreak = 0;
+          return true;
+        }
+      }
+    }
+    if (this.recoveryHold > 0) this.recoveryHold--;
     // Wait a tiny warmup window before adapting
     if (this.frameCount < 25) return false;
 
@@ -102,7 +128,7 @@ export class PerformanceMonitor {
         if (this.tier === 'high') this.tier = 'medium';
         else if (this.tier === 'medium') this.tier = 'low';
       }
-    } else if (this.emaFrameMs < 15.2) {
+    } else if (this.emaFrameMs < 15.2 && !this.recoveryHold) {
       this.fastStreak += 1;
       this.slowStreak = 0;
       if (this.fastStreak >= 120) {

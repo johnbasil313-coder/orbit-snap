@@ -475,7 +475,7 @@ const simAds = new SimulatedRewardedAdController();
  * Web/guest and all other builds have no ad flow; the beta build has NO mock fallback.
  */
 const nativeAdsBeta = import.meta.env.MODE !== 'expedition' && isNativeAdMobBetaBuild();
-const captureGuest = !isNativeApp() && !nativeAdsBeta;
+const captureGuest = ['capture','expedition'].includes(import.meta.env.MODE) && !nativeAdsBeta;
 if (captureGuest) document.documentElement.classList.add('capture-guest');
 
 const adPrivacy = nativeAdsBeta ? createAdPrivacy(
@@ -504,7 +504,7 @@ const describeNativeAdFailure=(...args:Parameters<typeof betaFailure>)=>adCopy(b
 const AD_TAG = nativeAdsBeta ? 'REWARDED AD' : 'AD';
 const AD_NOUN = nativeAdsBeta ? 'rewarded ad' : 'Rewarded ad';
 let nativeAdRetry: (() => void) | null = null;
-settingsVersionLabel.textContent = 'Orbit Snap • 2.3.1 · Build 36';
+settingsVersionLabel.textContent = 'Orbit Snap • 2.3.4 · Build 39';
 if (nativeAdsBeta) {
   shopAdDisclaimer.innerHTML =
     'Rewarded ads are optional. Complete the ad to earn the reward.';
@@ -928,7 +928,7 @@ function renderSettingsModal(): void {
 
   settingsNicknameInput.value = engine.stats.guestNickname;
   settingsCountrySelect.value = engine.stats.countryCode;
-  settingsVersionLabel.textContent = 'Orbit Snap • 2.3.1 · Build 36';
+  settingsVersionLabel.textContent = 'Orbit Snap • 2.3.4 · Build 39';
 if (nativeAdsBeta) {
   shopAdDisclaimer.innerHTML =
     'Rewarded ads are optional. Complete the ad to earn the reward.';
@@ -1059,6 +1059,12 @@ function renderConflictModal(): void {
   syncConflictOverlay.classList.remove('hidden');
 }
 
+function resumeRewardedFrameLoop(): void {
+  if (!frameDriver.isAdSuspended()) return;
+  perfMonitor.beginAdRecovery();
+  frameDriver.resumeAfterAd();
+}
+
 function closeSimulatedAdModal(): void {
   simAdOpen = false;
   simAdSessionId = null;
@@ -1066,7 +1072,7 @@ function closeSimulatedAdModal(): void {
   // Native beta: abort any in-flight load (no-op once settled) so a late result can never grant,
   // and guarantee the frame loop resumes cleanly with rebased timestamp.
   nativeAdFlow?.cancel();
-  frameDriver.resumeAfterAd();
+  resumeRewardedFrameLoop();
   simAdClaimBtn.classList.remove('hidden');
   simAdOverlay.classList.add('hidden');
 }
@@ -1148,12 +1154,12 @@ function openNativeTestAd(params: {
           frameDriver.suspendForAd();
           sound.setPaused(true);
         } else if (state === 'dismissed' || state === 'failed') {
-          frameDriver.resumeAfterAd();
+          resumeRewardedFrameLoop();
         }
       },
       onSettled: (result) => {
         if (simAdSessionId !== sid) return;
-        frameDriver.resumeAfterAd();
+        resumeRewardedFrameLoop();
         if (!engine.paused) {
           sound.setPaused(false);
         }
@@ -2962,7 +2968,9 @@ function syncUI(snap: GameSnapshot): void {
         doubleShardsBtn.textContent = `✓ RUN SHARDS DOUBLED (${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT TODAY)`;
       } else if (snap.canDoubleRunShards && snap.dailyDoubleShardsRemaining > 0) {
         doubleShardsBtn.disabled = false;
-        doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • AD • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT)`;
+        doubleShardsBtn.textContent = snap.mode === 'daily'
+          ? `WATCH AD · EARN ${snap.runShards} EXTRA SHARD${snap.runShards === 1 ? '' : 'S'}`
+          : `×2 RUN SHARDS (+${snap.runShards} ◆ • AD • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT)`;
       } else {
         doubleShardsBtn.disabled = true;
         doubleShardsBtn.textContent = `×2 RUN SHARDS • DAILY LIMIT (0/${snap.dailyDoubleShardsLimit} LEFT)`;
@@ -3039,7 +3047,7 @@ function syncUI(snap: GameSnapshot): void {
     }
 
     resultScoreLabel.textContent =
-      engine.exploring?'EXPEDITION · '+route[engine.flightStop][0]:snap.mode === 'daily' ? `DAILY ${snap.dailyDate} \u00b7 SCORE` : 'SCORE';
+      engine.exploring?'EXPEDITION · '+route[engine.flightStop][0]:snap.mode === 'daily' ? `DAILY ${snap.dailyDate} \u00b7 NO REVIVES` : 'SCORE';
 
     // Alpha 1.2: Clear Run XP + Next Unlock strip (works even below personal best)
     const lvlInfo = getLevelProgress(snap.xp);
@@ -3805,8 +3813,8 @@ doubleShardsBtn.addEventListener('click', (e) => {
   if (!snap.canDoubleRunShards || snap.runShards <= 0) return;
   openSimulatedAd({
     placement: 'double_run_shards',
-    title: 'DOUBLE RUN SHARDS',
-    rewardDesc: `Double this run's earned shards (+${snap.runShards} ◆ • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} daily uses left).`,
+    title: snap.mode === 'daily' ? 'DAILY - SHARDS ONLY' : 'DOUBLE RUN SHARDS',
+    rewardDesc: snap.mode === 'daily' ? `Earn ${snap.runShards} extra shard${snap.runShards === 1 ? '' : 's'}. Your run is over. Daily has no revives.` : `Double this run's earned shards (+${snap.runShards} ◆ • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} daily uses left).`,
     onReward: () => {
       const res = engine.doubleCurrentRunShards();
       if (res.ok) {
@@ -4725,7 +4733,7 @@ let frameStartCountingDown = false;
 frameDriver.start({
   onValidFrameDtMs: (dtMs) => {
     // Adaptive quality monitor for low-end & mid-range Android devices (never polluted by ad/resume gaps)
-    if (perfMonitor.recordFrame(dtMs)) {
+    if (perfMonitor.recordFrame(dtMs, engine.phase === 'playing' && !engine.paused && engine.reviveCountdown <= 0)) {
       const nextProfile = perfMonitor.getProfile();
       renderer.setQualityProfile(nextProfile);
       engine.setPerformanceProfile(nextProfile.maxParticles, nextProfile.particleScale);

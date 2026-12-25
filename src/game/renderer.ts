@@ -46,6 +46,11 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
 }
 
+// Limit GPU fill on high-density tablets. CSS coordinates and hit testing stay unchanged.
+export function canvasRatio(w:number,h:number,dpr:number,limit:number):number {
+  return Math.min(dpr, limit, Math.max(1, Math.sqrt(2_100_000 / (w*h))));
+}
+
 export class OrbitSnapRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -92,7 +97,7 @@ export class OrbitSnapRenderer {
     const rect = this.canvas.getBoundingClientRect();
     this.width = Math.max(1, rect.width || window.innerWidth);
     this.height = Math.max(1, rect.height || window.innerHeight);
-    this.dpr = Math.min(window.devicePixelRatio || 1, this.quality.maxDpr);
+    this.dpr = canvasRatio(this.width, this.height, window.devicePixelRatio || 1, this.quality.maxDpr);
 
     if (this.canvas.width === Math.round(this.width * this.dpr) &&
         this.canvas.height === Math.round(this.height * this.dpr) && this.cachedBgKey) return;
@@ -248,7 +253,7 @@ export class OrbitSnapRenderer {
     this.drawChronoCrystals(ctx, engine);
 
     // 9b. Best-Run / Rival Ghost Racer (translucent hologram ascending in real time)
-    this.drawBestGhost(ctx, engine);
+    this.drawBestGhost(ctx, engine, scale, anchorScreenY + shakeY);
 
     // 10. Orb, Chrono Frost Aura, Trail & Tangent Sightline
     this.drawOrb(ctx, engine, aimAssist);
@@ -349,6 +354,29 @@ export class OrbitSnapRenderer {
     ctx.restore();
   }
 
+  // Two reusable soft textures, independent of display resolution and camera position.
+  private readonly clouds: { color: string; image: HTMLCanvasElement }[] = [];
+
+  private cloudTexture(slot: number, color: string): HTMLCanvasElement | null {
+    const cached = this.clouds[slot];
+    if (cached?.color === color) return cached.image;
+    const image = cached?.image ?? document.createElement('canvas');
+    const size = 256;
+    if (!cached) image.width = image.height = size;
+    const paint = image.getContext('2d');
+    if (!paint) return null;
+    const half = size / 2;
+    const fog = paint.createRadialGradient(half, half, 2, half, half, half);
+    fog.addColorStop(0, hexToRgba(color, slot ? .1 : .11));
+    fog.addColorStop(slot ? .55 : .5, hexToRgba(color, slot ? .03 : .035));
+    fog.addColorStop(1, hexToRgba(color, 0));
+    paint.clearRect(0, 0, size, size);
+    paint.fillStyle = fog;
+    paint.fillRect(0, 0, size, size);
+    this.clouds[slot] = { color, image };
+    return image;
+  }
+
   private drawNebula(
     ctx: CanvasRenderingContext2D,
     engine: OrbitSnapEngine,
@@ -365,6 +393,17 @@ export class OrbitSnapRenderer {
     const maxDim = Math.max(w, h);
     const drift1 = ((h * 0.22 - engine.cameraY * 0.055) % (h * 1.4) + h * 1.4) % (h * 1.4) - h * 0.2;
     const drift2 = ((h * 0.78 - engine.cameraY * 0.08) % (h * 1.4) + h * 1.4) % (h * 1.4) - h * 0.2;
+
+    if (engine.mode === 'endless' || engine.mode === 'daily') {
+      const left = this.cloudTexture(0, primary);
+      const right = this.cloudTexture(1, secondary);
+      if (left && right) {
+        const r1 = maxDim * .56, r2 = maxDim * .52;
+        ctx.drawImage(left, w * .12 - r1, drift1 - r1, r1 * 2, r1 * 2);
+        ctx.drawImage(right, w * .88 - r2, drift2 - r2, r2 * 2, r2 * 2);
+        return;
+      }
+    }
 
     // Upper-left soft round-coloured nebula cloud
     const neb1 = ctx.createRadialGradient(
@@ -1107,9 +1146,15 @@ export class OrbitSnapRenderer {
     ctx.restore();
   }
 
-  private drawBestGhost(ctx: CanvasRenderingContext2D, engine: OrbitSnapEngine): void {
+  private drawBestGhost(ctx: CanvasRenderingContext2D, engine: OrbitSnapEngine, scale:number, anchor:number): void {
     const ghost = engine.getGhostState();
     if (!ghost) return;
+    // A personal best often runs far ahead. Skip off-screen paints only.
+    if (engine.mode === 'endless' || engine.mode === 'daily') {
+      const y = anchor + (ghost.y - engine.cameraY) * scale;
+      const margin = 80 * scale + 24;
+      if (y < -margin || y > this.height + margin) return;
+    }
 
     const isRival = engine.mode === 'challenge';
     const r = engine.orb.radius;

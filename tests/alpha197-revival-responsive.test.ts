@@ -338,7 +338,7 @@ describe('Orbit Snap Alpha 1.9.7 — Voluntary Revival Dialog & Responsive Layou
     const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
     const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css'), 'utf8');
 
-    expect(html).toContain('2.3.1 · Build 36');
+    expect(html).toContain('2.3.4 · Build 39');
     expect(html).toContain('id="sc-separation-note"');
     expect(html).toContain('id="sc-afford-status"');
     expect(html).toContain('sc-free-row');

@@ -425,7 +425,7 @@ describe('Beta 2.0 — build isolation & source safety (static)', () => {
     // No auto-show: native flow starts only inside the user-initiated openNativeTestAd
     expect(main.match(/nativeAdFlow\.start\(/g)?.length).toBe(1);
     // Expedition has its own version and neutral copy. SDK sample IDs remain mandatory.
-    expect(main).toContain('2.3.1 · Build 36');
+    expect(main).toContain('2.3.4 · Build 39');
     expect(main).toContain("TRY 3R (1 AD)");
     expect(main).toContain("simAdBadge.textContent = 'REWARDED AD'");
     expect(main).not.toContain("'SIM AD'");

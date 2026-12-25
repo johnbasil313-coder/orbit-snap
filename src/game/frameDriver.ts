@@ -117,6 +117,8 @@ export class GameFrameDriver {
 
   /** Resume single RAF loop cleanly after ad dismissal/failure/cancel with timestamp rebased. */
   public resumeAfterAd(): void {
+    // Dismissal, settlement and closing the reward sheet can report the same return.
+    if (!this.adSuspended) return;
     this.adSuspended = false;
     this.lastTimestampMs = null;
     if (!this.isSuspended() && this.tickCallbacks && this.rafId === null) {
