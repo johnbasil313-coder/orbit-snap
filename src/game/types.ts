@@ -22,6 +22,7 @@ export type OrbSkinId =
   | 'celestial_king';
 
 export type TrailStyleId =
+  | 'lunar'
   | 'ribbon'
   | 'lightning'
   | 'starburst'
@@ -446,6 +447,8 @@ export interface PersistentStats {
   dailyDate: string;
   bestStreak: number;
   totalRuns: number;
+  expeditionJumps: number;
+  expeditionBest: number;
   totalPerfects: number;
   shards: number;
   bestGhost: GhostPoint[];

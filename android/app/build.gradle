@@ -7,7 +7,7 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
-def resolvedAppId = (project.findProperty('orbitSnapAppId') ?: "com.orbitsnap.game").toString()
+def resolvedAppId = (project.findProperty('orbitSnapAppId') ?: "com.fenvano.orbitsnap").toString()
 def resolvedVersionCode = (project.findProperty('orbitSnapVersionCode') ?: "4").toString().toInteger()
 def resolvedVersionName = (project.findProperty('orbitSnapVersionName') ?: "1.2.1").toString()
 
@@ -26,15 +26,16 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    buildFeatures { buildConfig true }
     sourceSets {
         playTest {
             java.srcDir 'src/adsBeta/java'
-            manifest.srcFile 'src/adsBeta/AndroidManifest.xml'
+            // playTest has its own UMP manifest and shares only the demo ad bridge.
         }
     }
     buildTypes {
         // Beta 2.0: explicit AdMob TEST-ad build (Google sample IDs only). Built with `assembleAdsBeta`.
-        // The Google Mobile Ads SDK, its manifest app id and the native plugin are shared with playTest;
+        // The Google Mobile Ads SDK and the native plugin are shared with playTest;
         // debug/release variants contain no ad SDK and never issue an ad request.
         adsBeta {
             initWith debug
@@ -57,6 +58,8 @@ android {
 }
 
 dependencies {
+    playTestImplementation "com.google.android.ump:user-messaging-platform:4.0.0"
+    adsBetaImplementation "com.google.android.ump:user-messaging-platform:4.0.0"
     playTestImplementation "com.google.android.gms:play-services-ads:25.6.0"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"

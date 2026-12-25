@@ -1,6 +1,9 @@
 package com.orbitsnap.game;
 
 import android.app.Activity;
+import com.google.android.ump.ConsentInformation;
+import com.google.android.ump.ConsentRequestParameters;
+import com.google.android.ump.UserMessagingPlatform;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -24,13 +27,7 @@ import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback;
 /**
  * Orbit Snap Beta 2.0 — Google AdMob REWARDED *TEST* ad bridge.
  *
- * This class lives ONLY in the explicit {@code adsBeta} Gradle build type source set
- * ({@code android/app/src/adsBeta}); no other build compiles, registers or links it, so no other build
- * ever initializes the Mobile Ads SDK or issues an ad request.
- *
- * Safety rules enforced here (not just in JS):
- *  - Only Google's public sample app id and sample rewarded unit id are used; both are compile-time
- *    constants and the manifest app id must match, otherwise nothing is requested.
+ * adsBeta and playTest share the Google demo ad unit. Only playTest uses the real UMP app ID.
  *  - The SDK is initialized lazily on the first explicit, user-initiated {@code showRewarded} call.
  *  - Nothing is ever pre-loaded or auto-shown.
  *  - One session at a time; every callback is guarded by a per-session {@code finished} flag so late,
@@ -48,7 +45,9 @@ public class OrbitSnapAdMobBetaPlugin extends Plugin {
     /** Google's public sample rewarded ad unit id (NOT a live id). */
     static final String TEST_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
 
-    private static final String MODE = "google-test-beta";
+    private static final boolean CLOSED = "playTest".equals(BuildConfig.BUILD_TYPE);
+    private static final String EXPECTED_APP_ID = CLOSED ? "ca-app-pub-9159243050695528~6726743060" : TEST_APP_ID;
+    private static final String MODE = CLOSED ? "google-test-ump" : "google-test-beta";
     private static final long DEFAULT_LOAD_TIMEOUT_MS = 20000L;
     private static final long SHOW_START_TIMEOUT_MS = 8000L;
 
@@ -58,6 +57,81 @@ public class OrbitSnapAdMobBetaPlugin extends Plugin {
     private boolean sdkInitStarted = false;
     private boolean sdkInitDone = false;
     private Session active = null;
+
+    // Main-thread state. Do not rely on an earlier launch while the refresh is pending.
+    private ConsentInformation consent;
+    private boolean refreshed, privacyBusy, destroyed;
+    private int requestId;
+
+    private boolean live(Activity a) {
+        return !destroyed && a != null && !a.isFinishing() && !a.isDestroyed();
+    }
+
+    private boolean adsAllowed() {
+        return !destroyed && refreshed && !privacyBusy && consent != null && consent.canRequestAds();
+    }
+
+    private boolean optionsRequired() {
+        return consent != null && consent.getPrivacyOptionsRequirementStatus()
+            == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
+    }
+
+    private void privacyResult(PluginCall call, boolean failed) {
+        JSObject status = new JSObject();
+        status.put("required", optionsRequired());
+        status.put("allowed", adsAllowed());
+        status.put("failed", failed);
+        status.put("needsForm", refreshed && consent != null &&
+            consent.getConsentStatus() == ConsentInformation.ConsentStatus.REQUIRED);
+        call.resolve(status);
+    }
+
+    private void finishPrivacy(PluginCall call, int id, boolean failed) {
+        if (id != requestId || destroyed || !privacyBusy) return;
+        privacyBusy = false;
+        if (failed) refreshed = false;
+        privacyResult(call, failed);
+    }
+
+    @PluginMethod
+    public void adPrivacy(PluginCall call) {
+        mainHandler.post(() -> {
+            Activity a = getActivity();
+            if (!live(a) || privacyBusy || (active != null && !active.finished)
+                    || !EXPECTED_APP_ID.equals(readManifestAppId())) {
+                privacyResult(call, true);
+                return;
+            }
+            int id = ++requestId;
+            privacyBusy = true;
+            String action = call.getString("action", "refresh");
+            try {
+                consent = UserMessagingPlatform.getConsentInformation(a);
+                if ("refresh".equals(action)) {
+                    refreshed = false;
+                    mainHandler.postDelayed(() -> finishPrivacy(call, id, true), 15000);
+                    consent.requestConsentInfoUpdate(a, new ConsentRequestParameters.Builder().build(),
+                        () -> {
+                            if (id != requestId || !privacyBusy || destroyed) return;
+                            refreshed = live(a);
+                            finishPrivacy(call, id, !refreshed);
+                        }, error -> finishPrivacy(call, id, true));
+                } else if ("options".equals(action) && optionsRequired() && refreshed) {
+                    UserMessagingPlatform.showPrivacyOptionsForm(a,
+                        error -> finishPrivacy(call, id, error != null));
+                } else if ("form".equals(action) && refreshed) {
+                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(a,
+                        error -> finishPrivacy(call, id, error != null));
+                } else {
+                    finishPrivacy(call, id, true);
+                }
+            } catch (RuntimeException error) {
+                finishPrivacy(call, id, true);
+            }
+        });
+    }
+
+
 
     private static final class Session {
         final String id;
@@ -111,6 +185,7 @@ public class OrbitSnapAdMobBetaPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        destroyed = true;
         mainHandler.post(() -> {
             Session s = active;
             if (s != null && !s.finished) {
@@ -127,13 +202,17 @@ public class OrbitSnapAdMobBetaPlugin extends Plugin {
             call.resolve(result(sessionId, "busy", false, "busy", -1, "Another test ad is in progress"));
             return;
         }
-        if (!TEST_APP_ID.equals(readManifestAppId())) {
-            // Refuse to touch the SDK with anything except Google's sample app id.
+        if (!EXPECTED_APP_ID.equals(readManifestAppId())) {
+            // Refuse to touch the SDK with anything except this variant's approved app id.
             call.resolve(result(sessionId, "failed", false, "unsafe_config", -1,
-                    "Manifest app id is not Google's sample id"));
+                    "Unexpected manifest app id"));
             return;
         }
 
+        if (!adsAllowed()) {
+            call.resolve(result(sessionId, "failed", false, "privacy", -1, "Ad privacy check required"));
+            return;
+        }
         final Session session = new Session(sessionId, call);
         active = session;
 
@@ -173,6 +252,10 @@ public class OrbitSnapAdMobBetaPlugin extends Plugin {
 
     private void loadAd(Activity activity, final Session session) {
         if (session.finished) return;
+        if (!adsAllowed()) {
+            finish(session, "failed", "privacy", -1, "Ad privacy check required");
+            return;
+        }
         emit(session, "loading");
         RewardedAd.load(activity, TEST_REWARDED_UNIT_ID, new AdRequest.Builder().build(),
                 new RewardedAdLoadCallback() {
@@ -205,6 +288,10 @@ public class OrbitSnapAdMobBetaPlugin extends Plugin {
         Activity activity = getActivity();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             finish(session, "failed", "show_failed", -1, "Activity unavailable");
+            return;
+        }
+        if (!adsAllowed()) {
+            finish(session, "failed", "privacy", -1, "Ad privacy check required");
             return;
         }
         session.ad = ad;

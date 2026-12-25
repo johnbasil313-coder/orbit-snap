@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">Orbit Snap</string>
     <string name="title_activity_main">Orbit Snap</string>
-    <string name="package_name">com.orbitsnap.game</string>
-    <string name="custom_url_scheme">com.orbitsnap.game</string>
+    <string name="package_name">com.fenvano.orbitsnap</string>
+    <string name="custom_url_scheme">com.fenvano.orbitsnap</string>
 </resources>

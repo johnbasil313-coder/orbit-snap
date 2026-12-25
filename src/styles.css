@@ -325,6 +325,14 @@ body {
   transform: scale(1.06);
 }
 
+@keyframes recovery-notice {
+  from { opacity: 1 }
+  to { opacity: 0; visibility: hidden }
+}
+.recovery-badge:not(.hidden) {
+  animation: recovery-notice .42s ease-out 1.5s forwards;
+  pointer-events: none;
+}
 .recovery-badge {
   margin-top: 5px;
   padding: 3px 10px;
@@ -1334,6 +1342,8 @@ body {
 }
 
 .challenge-input {
+  min-width: 0;
+  touch-action: manipulation;
   width: 100%;
   padding: 11px 12px;
   border-radius: 12px;
@@ -1341,7 +1351,7 @@ body {
   background: rgba(255, 255, 255, 0.06);
   color: #ffffff;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 16px;
   user-select: text;
   -webkit-user-select: text;
 }
@@ -4227,3 +4237,81 @@ body {
   .gameover-overlay .gameover-card { padding-block: 6px; --space: 4px; align-content: start; }
   .gameover-card .challenge-result-banner { font-size: 9px; padding: 2px; }
 }
+
+/* Keep the home HUD and title on separate rows, even with large shard balances. */
+#title-overlay { padding-top: max(72px, calc(env(safe-area-inset-top) + 60px)); }
+#title-overlay .progress-summary-top { width:100%; flex-direction:column; gap:4px; align-items:stretch; }
+#title-overlay .progress-summary-left { justify-content:space-between; }
+#home-pilot-label, #home-next-unlock { white-space:normal; overflow-wrap:anywhere; text-align:center; }
+#home-account-state { flex-shrink:0; }
+#hud-best-pill { white-space:nowrap; }
+@media (max-width: 400px) {
+  .hud-left { gap:4px; }
+  .hud-left .pill { font-size:11px; gap:3px; padding:5px 6px; }
+}
+.capture-guest :is(.shop-daily-bonus-row,#shop-ad-disclaimer,#sc-ad-btn,#double-shards-btn,.ad-btn) { display:none !important; }
+.voyage{margin-bottom:16px;border:1px solid #5ecace55;border-radius:20px;overflow:hidden;padding:15px;background:radial-gradient(ellipse at 12% 0%,#17436a,transparent 58%),linear-gradient(140deg,#111936,#0d0e25);color:#e9f4ff}
+.voyage-head,.journey-log,.voyage li{display:flex;align-items:center;gap:12px}
+.voyage-head{gap:20px;padding:4px 0 8px 4px}
+.voyage small{color:#86ebf8;letter-spacing:.13em;font-weight:800;font-size:10px}
+.voyage h3{margin:3px 0;font-size:22px}
+.voyage-head div span,.journey-log,.voyage p{font-size:12px;color:#c1d3eb}
+.world{display:block;position:relative;width:54px;height:54px;flex:none;border-radius:50%;background:radial-gradient(circle at 30% 20%,#fff7,transparent 35%),radial-gradient(circle at 25% 25%,var(--planet) 23%,#0000 70%),var(--planet);box-shadow:inset -13px -9px 16px #091333d9,0 0 21px color-mix(in srgb,var(--planet) 35%,transparent)}
+.world-0{background:radial-gradient(ellipse at 36% 22%,#8cdda0 0 19%,transparent 20%),radial-gradient(ellipse at 62% 65%,#4bbca5 0 25%,transparent 26%),linear-gradient(120deg,#8feaff,#1573d4)}
+.world-3{background:repeating-linear-gradient(165deg,#eda874 0 6px,#ffdbb0 6px 11px,#a95f41 11px 15px)}
+.world-4:after,.world-6:after,.world-7:after{content:'';position:absolute;inset:30% -23%;border-radius:50%;border:4px solid var(--planet);border-top-color:transparent;transform:rotate(-25deg)}
+.voyage progress{display:block;width:100%;height:7px;accent-color:var(--planet);margin:7px 0}
+.journey-log{justify-content:space-between}
+.voyage ol{list-style:none;padding:0;margin:12px 0 0}
+.voyage li{font-size:12px;padding:7px 5px;color:#aab8d4;border-top:1px solid #ffffff12}
+.voyage li b{margin-left:auto;font-size:11px}
+.voyage li i{width:11px;height:11px;border-radius:50%;background:var(--tint);box-shadow:inset -3px -2px 3px #0b133899}
+.voyage li.here,.voyage li.visited{color:var(--tint)}
+.voyage li.here{font-weight:900;background:#ffffff0a}
+.voyage p{line-height:1.45;margin:10px 0 0}
+#home-next-unlock{color:#83f1ed}
+
+.progress-modal:has(#progress-tab-atlas.active) .progress-hero-box {display:none}
+#expedition-map {flex:none}
+@media (max-height:700px) {
+  .voyage{padding:10px}
+  .voyage li{padding:4px 5px}
+  .voyage p{font-size:11px}
+}
+.scene-controls{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0}
+.scene-controls button,.arrival button{cursor:pointer;flex:auto;padding:10px 6px;font:700 11px system-ui;border:1px solid #50d9f799;background:#122e49;color:#b9f5ff;border-radius:12px}
+.scene-controls button:last-child{background:#392254;color:#f5dcff;border-color:#c97affaa}
+dialog.arrival{position:fixed;inset:0;border:1px solid #9edbff66;border-radius:24px;width:min(92vw,460px);height:min(84dvh,720px);margin:auto;overflow:hidden;padding:0;background:#030717;color:white;text-align:center;box-shadow:0 12px 64px #16225788}
+.arrival::backdrop{background:#01041bf2}
+.arrival canvas{position:absolute;inset:0;width:100%;height:100%}
+.arrival div{position:absolute;inset:auto 10px 6%;font-family:system-ui}
+.arrival small{font-weight:800;letter-spacing:.18em;color:#94dfff}
+.arrival h2{margin:6px 0;font-size:clamp(22px,6vw,36px);letter-spacing:-.03em}
+.arrival p{margin:0 auto 20px;color:#cad9fa;font-size:14px}
+.arrival button{padding:12px 32px;font-size:14px}
+.arrival .landed button{background:linear-gradient(110deg,#83f7ff,#b7aeff);color:#07102a}
+@media(max-height:500px){.arrival div{background:#030717bb}.arrival p{margin:0}.arrival h2{margin:0}}
+.mars-badge{margin:8px 0;padding:9px;color:#ffbe8e;font-size:12px;letter-spacing:.08em;border:1px solid #d7745066;border-radius:12px;background:#472132;text-align:center}
+.flight-mode{display:flex;gap:4px;padding:3px;background:#060b20e8;border:1px solid #57617d;border-radius:16px}
+.flight-mode button,.scene-controls button[data-scene=space],.scene-controls button[data-scene=route]{flex:1;cursor:pointer;background:transparent;color:#cdd4ec;font:700 14px system-ui;border:none;border-radius:12px;min-height:39px}
+.flight-mode button[aria-pressed=true],.scene-controls button[aria-pressed=true]{color:#041225;background:#6af4e5;box-shadow:0 0 14px #51f8e633}
+.flight-mode button[aria-pressed=true]:before,.scene-controls button[aria-pressed=true]:before{content:"\2713  ";font-weight:900}
+@media(max-height:700px){.home-dock{gap:4px}.flight-mode button{min-height:34px}}
+.voyage li button{display:flex;align-items:center;width:100%;padding:5px 3px;gap:10px;border:none;background:none;text-align:left;color:inherit;font:inherit;cursor:pointer;min-height:44px}
+.voyage li button:disabled{cursor:default;color:#a1acc8}
+.voyage li button small{display:block;color:#aebdd6;font:11px system-ui;margin-top:3px}
+.voyage li.here{border-radius:10px;box-shadow:inset 0 0 0 1px var(--tint)}
+.flight-mode button[data-mode="route"][aria-pressed=true]{background:linear-gradient(110deg,#5cf4ef,#baadff)}
+.capture-guest #sim-ad-overlay{display:none!important}
+.streak-pill.nova{color:#ffe7a4;background:#241429e8;border-color:#ffc86199;white-space:nowrap;font-size:10px;padding:5px 7px;letter-spacing:.02em}
+.streak-pill.nova.fever{color:#fff3cc;background:#702f10e8;box-shadow:0 0 15px #ffae3033}
+@media(max-width:370px){.streak-pill.nova{font-size:9px;padding:4px}}
+.arrival .landed{inset:auto 0 0;padding:24px 12px 22px;background:linear-gradient(transparent,#05091bef 27%)}
+.arrival .landed p{margin:0 auto 6px;font-size:clamp(12px,2vh,15px)}
+.arrival section{color:#9eb4d3;font-size:13px;margin:0 0 15px}
+.arrival .landed button{padding:12px 16px;margin:3px;font-size:13px}
+.arrival .landed .postcard,.voyage .postcard{background:#121f38;border:1px solid #47688b;color:#e3f1ff}
+.voyage .postcard{margin-top:12px;width:100%;border-radius:11px;font:700 13px system-ui;padding:12px;cursor:pointer}
+@media(max-height:680px){.arrival .landed{padding:10px 6px}.arrival .landed h2{font-size:21px;margin:3px}.arrival section{margin-bottom:6px;font-size:12px}.arrival .landed button{padding:11px 9px}}
+.calm *{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){.arrival *{animation:none!important;transition:none!important}}

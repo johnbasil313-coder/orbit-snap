@@ -157,7 +157,7 @@
             id="progress-open-btn"
             class="progress-summary-btn"
             type="button"
-            aria-label="Open pilot level, daily missions and rewards"
+            aria-label="Open Universe Expedition and pilot progress"
           >
             <div class="progress-summary-top">
               <div class="progress-summary-left">
@@ -183,6 +183,10 @@
             <span class="orb-summary-cta">ORBS ▸</span>
           </button>
 
+          <div class="flight-mode" role="group" aria-label="Game mode">
+            <button type="button" data-mode="route">Expedition</button>
+            <button type="button" data-mode="space">Classic</button>
+          </div>
           <button id="play-btn" class="primary-btn home-play-btn" type="button">
             PLAY
           </button>
@@ -247,7 +251,7 @@
           </div>
 
           <p id="sc-separation-note" class="sc-separation-note">
-            Classic score is already saved. Reviving tracks separately on Revived Endless and never updates Classic.
+            Continue your run or finish to view results.
           </p>
 
           <div class="sc-meta-strip">
@@ -259,13 +263,13 @@
             <div class="sc-meta-pill">
               <span class="sc-meta-label">REVIVAL</span>
               <strong id="sc-remaining" class="sc-meta-val">1 OF 2</strong>
-              <span id="sc-remaining-sub" class="sc-afford-sub">2 left &bull; 1 sim ad or 25 ◆</span>
+              <span id="sc-remaining-sub" class="sc-afford-sub">2 left &bull; 1 Rewarded ad or 25 ◆</span>
             </div>
           </div>
 
           <div class="sc-actions">
             <button id="sc-ad-btn" class="primary-btn sc-btn-ad" type="button">
-              ▶ WATCH 1 AD &amp; CONTINUE (SIMULATED)
+              ▶ WATCH 1 AD &amp; CONTINUE
             </button>
             <button id="sc-shards-btn" class="sc-btn sc-btn-shards" type="button">
               USE 25 SHARDS &amp; CONTINUE
@@ -346,7 +350,7 @@
 
           <div class="card-actions">
             <button id="double-shards-btn" class="double-shards-btn hidden" type="button">
-              ×2 RUN SHARDS (+0 ◆ • SIM AD)
+              ×2 RUN SHARDS (+0 ◆ • Rewarded ad)
             </button>
             <button id="retry-btn" class="primary-btn" type="button">
               TAP TO RETRY
@@ -418,10 +422,10 @@
           <div class="shop-daily-bonus-row">
             <div class="shop-daily-bonus-text">
               <strong>DAILY BONUS SHARDS</strong>
-              <span id="shop-daily-bonus-sub">+8 ◆ once/day via optional Simulated Ad (1/1 left)</span>
+              <span id="shop-daily-bonus-sub">+8 ◆ once/day via optional Rewarded ad (1/1 left)</span>
             </div>
             <button id="shop-daily-bonus-btn" class="shop-action-btn ad-btn" type="button">
-              +8 ◆ SIM AD (1/1)
+              +8 ◆ Rewarded ad (1/1)
             </button>
           </div>
 
@@ -451,7 +455,7 @@
             </div>
 
             <div id="shop-panel-trails" class="shop-section hidden">
-              <h3 class="shop-section-title">COSMETIC ORB TRAILS (15)</h3>
+              <h3 class="shop-section-title">COSMETIC ORB TRAILS</h3>
               <div id="shop-trails-list" class="shop-list"></div>
             </div>
 
@@ -471,7 +475,7 @@
           </div>
 
           <p id="shop-ad-disclaimer" class="shop-footnote">
-            All ads are <strong>Simulated Local QA Ads</strong> — opt-in, cancellable &amp; zero forced ads.
+
           </p>
         </div>
       </section>
@@ -630,15 +634,18 @@
           <p id="challenge-modal-toast" class="shop-toast hidden"></p>
 
           <div class="challenge-input-group">
-            <label for="challenge-link-input" class="shop-section-title">PASTE CHALLENGE LINK OR CODE</label>
+            <label for="challenge-link-input" class="shop-section-title">PASTE A FRIEND’S INVITE, LINK OR CODE</label>
             <input
               id="challenge-link-input"
               class="challenge-input"
               type="text"
-              placeholder="https://orbit-snap-nine.vercel.app/challenge/..."
+              placeholder="Paste your friend’s message here"
+              enterkeyhint="go" autocapitalize="off" autocorrect="off"
+              aria-describedby="challenge-help"
               autocomplete="off"
               spellcheck="false"
             />
+            <p class="shop-footnote" id="challenge-help" role="status">No invite yet? Ask a friend to tap Challenge Friend after a run.</p>
             <button id="challenge-load-btn" class="primary-btn compact-primary" type="button">
               LOAD RIVAL GHOST
             </button>
@@ -964,6 +971,7 @@
             </div>
 
             <div id="progress-panel-atlas" class="shop-section hidden">
+              <div id="expedition-map"></div>
               <div class="mission-header-row">
                 <h3 class="shop-section-title">STAR ATLAS CONSTELLATIONS</h3>
                 <span id="atlas-count-pill" class="atlas-count-pill">0 / 8 LIT</span>
@@ -1064,24 +1072,24 @@
         </div>
       </section>
 
-      <!-- Clearly Labeled Simulated Rewarded Ad Modal (Local QA Only — Opt-In & Cancellable) -->
+
       <section
         id="sim-ad-overlay"
         class="overlay shop-overlay sim-ad-overlay hidden"
         role="dialog"
         aria-modal="true"
-        aria-label="Simulated Rewarded Ad"
+        aria-label="Rewarded ad"
       >
         <div class="shop-modal sim-ad-modal">
-          <div id="sim-ad-badge" class="sim-ad-badge">SIMULATED REWARDED AD • LOCAL QA ONLY</div>
-          <h2 id="sim-ad-title" class="sim-ad-title">SIMULATED AD PREVIEW</h2>
+          <div id="sim-ad-badge" class="sim-ad-badge"></div>
+          <h2 id="sim-ad-title" class="sim-ad-title"></h2>
           <p id="sim-ad-reward-desc" class="sim-ad-desc">
             No real ad network or payment is used. Finish the timer to claim your optional reward.
           </p>
           <div class="sim-ad-progress-track" aria-hidden="true">
             <div id="sim-ad-progress-fill" class="sim-ad-progress-fill" style="width: 0%"></div>
           </div>
-          <p id="sim-ad-status" class="sim-ad-status">Simulating ad... 1.5s</p>
+          <p id="sim-ad-status" class="sim-ad-status"></p>
             <div class="sim-ad-actions">
               <button id="sim-ad-claim-btn" class="primary-btn compact-primary" type="button" disabled>
                 WAIT FOR REWARD...
@@ -1089,9 +1097,6 @@
               <div class="secondary-row">
                 <button id="sim-ad-cancel-btn" class="secondary-btn compact-btn" type="button">
                   CANCEL (0 REWARD)
-                </button>
-                <button id="sim-ad-fail-btn" class="secondary-btn compact-btn danger-btn" type="button">
-                  SIMULATE FAIL
                 </button>
               </div>
             </div>
@@ -1120,7 +1125,11 @@
 
           <div class="shop-scroll settings-scroll">
             <div class="settings-section">
-              <h3 class="shop-section-title">AUDIO &amp; HAPTICS</h3>
+              <h3 class="shop-section-title">MOTION, AUDIO &amp; HAPTICS</h3>
+              <div class="settings-toggle-row">
+                <span class="settings-label">Calm Mode</span>
+                <button id="calm-setting" class="shop-action-btn" type="button" aria-pressed="false">OFF</button>
+              </div>
               <div class="settings-toggle-row">
                 <span class="settings-label">Sound Effects</span>
                 <button id="settings-sound-btn" class="shop-action-btn equipped" type="button" aria-pressed="true">
@@ -1197,6 +1206,10 @@
                 </button>
               </div>
             </div>
+            <div id="ad-privacy-section" class="hidden" style="text-align:center;padding:10px">
+              <button id="ad-privacy-button" type="button" class="secondary-btn compact-btn">Ad privacy</button>
+              <p id="ad-privacy-status" role="status" style="color:#d5dcff;font-size:13px"></p>
+            </div>
             <nav aria-label="Fenvano support" style="display:grid;gap:12px;padding:14px;text-align:center;color:#82eaff">
               <a style="color:inherit" href="https://orbit-snap-nine.vercel.app/privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a>
               <a style="color:inherit" href="https://orbit-snap-nine.vercel.app/delete-account.html" target="_blank" rel="noopener noreferrer">Delete my Orbit Snap account</a>
@@ -1204,7 +1217,7 @@
             </nav>
           </div>
 
-          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; Alpha 1.9.7</p>
+          <p id="settings-version-label" class="settings-version-footer">Orbit Snap &bull; 2.3.1 · Build 36</p>
         </div>
       </section>
 

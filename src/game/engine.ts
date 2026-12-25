@@ -1,3 +1,4 @@
+import {destinationFor,tempo,voyage} from './voyage';
 import {
   AIM_ASSIST_JUMP_COUNT,
   AIM_GREEN_COLOR,
@@ -191,6 +192,30 @@ export class OrbitSnapEngine {
   public orb!: Orb;
 
   public currentRingIndex = 0;
+  public expedition = false;
+  public replayStop:number|null=null;
+  public flightStop=0;
+  private orbitAge=0;
+  public get warningPulse(){return Math.sin(Math.PI*((this.orbitAge%3.2)-.4)/.85)}
+  public get weatherWarning(){
+    const t=this.orbitAge%3.2;
+    return this.exploring&&(this.flightStop===2||this.flightStop===3)&&t>=.4&&t<1.25;
+  }
+  private orbitRate(){
+    if(!this.exploring)return 1;
+    const i=this.flightStop,t=this.orbitAge%3.2;
+    if(i===2||i===3)return tempo[i]+Math.sin(Math.PI*Math.max(0,Math.min(1,(t-1.25)/1.2)))**2*(i===2?.22:.16);
+    if(i===8&&(this.successfulJumps+1)%3===0)return .72;
+    if(i===9)return .84+.32*Math.min(1,this.orbitAge/2.5);
+    return tempo[i];
+  }
+  public get exploring(){return this.expedition && this.mode==='endless'}
+  public selectStop(stop:number|null){
+    if(this.phase!=='title'||(stop!==null && destinationFor(this.stats.expeditionJumps,stop)!==stop))return false;
+    this.replayStop=stop===voyage(this.stats.expeditionJumps).index?null:stop;
+    this.flightStop=destinationFor(this.stats.expeditionJumps,this.replayStop);
+    return true;
+  }
   public successfulJumps = 0;
   public score = 0;
   public runShards = 0;
@@ -201,6 +226,8 @@ export class OrbitSnapEngine {
   public tier = 0;
   public streak = 0;
   public maxRunStreak = 0;
+  public novaCharge=0;
+  public novaLeft=0;
   public feverActive = false;
   public feverShield = false;
   public isNewBest = false;
@@ -229,6 +256,7 @@ export class OrbitSnapEngine {
   public lastLaunchTiming: LaunchTimingFeedback | null = null;
   public freeRecoveryAvailable = false;
   public freeRecoveryUsedThisRun = false;
+  public flightTrace:{x:number,y:number,perfect:boolean}[]=[];
   public shotHistory: ShotOutcome[] = [];
   public runElapsed = 0;
   public runSeed = '';
@@ -334,7 +362,7 @@ export class OrbitSnapEngine {
     if (this.mode === 'challenge' && this.activeChallenge) {
       return this.activeChallenge.targetScore;
     }
-    return this.mode === 'daily' ? this.stats.dailyBestScore : this.stats.bestScore;
+    return this.exploring ? this.stats.expeditionBest : this.mode === 'daily' ? this.stats.dailyBestScore : this.stats.bestScore;
   }
 
   public getChallengeOutcome(): 'win' | 'tie' | 'loss' | null {
@@ -556,6 +584,7 @@ export class OrbitSnapEngine {
 
   public buyOrEquipTrail(id: TrailStyleId): { ok: boolean; bought: boolean; reason?: string } {
     const def = getAnyTrailDef(id);
+    if(id==='lunar' && this.stats.expeditionJumps<10) return {ok:false,bought:false,reason:'Reach the Moon at 10 landings'};
     if (isTrailPermanentlyUnlocked(id, this.stats)) {
       if (!this.stats.ownedTrails.includes(id)) this.stats.ownedTrails.push(id);
       this.stats.selectedTrail = id;
@@ -569,7 +598,7 @@ export class OrbitSnapEngine {
       return {
         ok: false,
         bought: false,
-        reason: `Unlock via ${def.adCost} simulated ads (${done}/${def.adCost})`,
+        reason: `Unlock via ${def.adCost} rewarded ads (${done}/${def.adCost})`,
       };
     }
     if (def.unlockKind === 'milestone') {
@@ -876,7 +905,7 @@ export class OrbitSnapEngine {
         revivesUsed: this.revivesUsedThisRun,
         reason:
           this.mode !== 'endless'
-            ? 'Revive is available in Endless mode only'
+            ? 'Only Classic and Expedition allow revivals'
             : !this.stats.onboardingCompleted
               ? 'Complete tutorial first to unlock Revive'
               : this.revivesUsedThisRun >= MAX_REVIVES_PER_RUN
@@ -896,7 +925,7 @@ export class OrbitSnapEngine {
       this.stats.shards -= cost;
     }
 
-    this.observer?.input(-2); // Successful revive, before the countdown begins
+    if (!this.exploring) this.observer?.input(-2); // Successful revive, before the countdown begins
     this.revivesUsedThisRun += 1;
     this.phase = 'playing';
     this.paused = false;
@@ -907,6 +936,7 @@ export class OrbitSnapEngine {
     this.bulletTimeTimer = 0;
     this.timeScale = 1;
     this.grazeEdgeFlash = 0;
+    this.novaCharge=this.novaLeft=0;
     this.feverActive = false;
     this.feverShield = false; // Explicitly never replenish Prism starting shield on revive
     this.reviveCountdown = REVIVE_COUNTDOWN_SECONDS;
@@ -1122,7 +1152,8 @@ export class OrbitSnapEngine {
   public getActivePerks(): SkinPerks {
     // Keep Daily Challenge & Friend Challenges 100% skin-neutral for fair competition
     if (this.mode === 'daily' || this.mode === 'challenge') return BASE_NEUTRAL_PERKS;
-    return getAnyOrbDef(getEffectiveOrbId(this.stats)).perks;
+    const perks=getAnyOrbDef(getEffectiveOrbId(this.stats)).perks;
+    return this.exploring&&this.flightStop===1?{...perks,perfectRadiusMult:perks.perfectRadiusMult*1.22,launchSpeedMult:perks.launchSpeedMult*.87}:perks;
   }
 
   public setMuted(muted: boolean): void {
@@ -1166,6 +1197,7 @@ export class OrbitSnapEngine {
   }
 
   public resetWorld(nextPhase: GamePhase): void {
+    if(this.exploring)this.flightStop=destinationFor(this.stats.expeditionJumps,this.replayStop);
     // Refresh daily date rollover cleanly while preserving per-date Top 3 history & rolling daily missions
     const today = this.todayFn();
     let statsChanged = false;
@@ -1202,7 +1234,7 @@ export class OrbitSnapEngine {
     this.pickupRng =
       this.customPickupRng ?? createSeededRngFromString(`orbit-snap-pickup-${this.runSeed}`);
 
-    if (nextPhase === 'playing') this.observer?.start(this.mode, this.runSeed, getEffectiveOrbId(this.stats),
+    if (nextPhase === 'playing' && !this.exploring) this.observer?.start(this.mode, this.runSeed, getEffectiveOrbId(this.stats),
       this.mode === 'endless' && this.enableFirstRunRecovery && !this.stats.firstRunRecoveryUsed);
     this.phase = nextPhase;
     this.paused = false;
@@ -1218,6 +1250,7 @@ export class OrbitSnapEngine {
     this.floatingTexts = [];
     this.nextRingId = 1;
 
+    this.orbitAge=0;
     this.currentRingIndex = 0;
     this.successfulJumps = 0;
     this.score = 0;
@@ -1229,6 +1262,7 @@ export class OrbitSnapEngine {
     this.tier = 0;
     this.streak = 0;
     this.maxRunStreak = 0;
+    this.novaCharge=this.novaLeft=0;
     this.feverActive = false;
     this.feverShield = this.getActivePerks().startWithShield;
     this.isNewBest = false;
@@ -1273,6 +1307,7 @@ export class OrbitSnapEngine {
       this.enableFirstRunRecovery &&
       !this.stats.firstRunRecoveryUsed &&
       this.mode === 'endless';
+    this.flightTrace=[];
     this.shotHistory = [];
     this.runElapsed = 0;
     this.runGhostTimeline = [{ ringIndex: 0, x: 0, y: 0, t: 0 }];
@@ -1281,7 +1316,7 @@ export class OrbitSnapEngine {
         ? this.activeChallenge.timeline
         : this.mode === 'daily'
           ? this.stats.dailyBestGhost
-          : this.stats.bestGhost;
+          : this.exploring ? [] : this.stats.bestGhost;
     this.activeGhostTimeline = savedGhost.map((pt) => ({ ...pt }));
     this.paceDelta = null;
     this.shakeTime = 0;
@@ -1448,6 +1483,22 @@ export class OrbitSnapEngine {
       this.score,
       this.usesEndlessCourseCurve()
     );
+    if(this.exploring){
+      const r=generated.ring,i=this.flightStop;
+      if(i===4||i===5||i===10){
+        r.driftAmp=i===4?32:i===5?17:23;
+        r.driftAmpY=i===4?0:i===5?12:18;
+        r.driftSpeed=i===4?1.55:i===5?.96:1.75;
+        r.driftPhase=r.id*1.7;
+        r.baseX*=.78;
+        r.x=r.baseX+Math.sin(r.driftPhase)*r.driftAmp;
+      }
+      if(i===6||i===7&&r.index%5===0){
+        r.pulseAmp=r.baseRadius*(i===6?.18:.22);
+        r.pulseSpeed=i===6?2.45:1.7;
+        r.pulsePhase=0;
+      }
+    }
     this.rings.push(generated.ring);
     if (generated.shard) this.shards.push(generated.shard);
     if (generated.laserGate) this.laserGates.push(generated.laserGate);
@@ -1471,8 +1522,7 @@ export class OrbitSnapEngine {
   public getAimAssistInfo(): AimAssistInfo {
     const active =
       this.phase === 'playing' &&
-      this.runHadOnboardingPending &&
-      this.successfulJumps < AIM_ASSIST_JUMP_COUNT;
+      this.runHadOnboardingPending && this.successfulJumps < AIM_ASSIST_JUMP_COUNT;
     if (this.orb.mode !== 'orbit' || !this.orb.alive) {
       return {
         active,
@@ -1582,7 +1632,7 @@ export class OrbitSnapEngine {
   }
 
   public launchOrb(): void {
-    this.observer?.input(-1);
+    if (!this.exploring) this.observer?.input(-1);
     const ring = this.getCurrentRing();
     const next = this.getNextRing();
     const tangent = getTangentVector(this.orb.angle, ring.direction);
@@ -1640,7 +1690,7 @@ export class OrbitSnapEngine {
   public update(rawDt: number): void {
     if (this.paused) return;
     const dt = clamp(rawDt, 0, 0.05);
-    if (this.phase === 'playing' && dt > 0) this.observer?.input(dt);
+    if (this.phase === 'playing' && dt > 0 && !this.exploring) this.observer?.input(dt);
     this.elapsed += dt;
 
     if (this.startGuardTimer > 0) {
@@ -1808,7 +1858,7 @@ export class OrbitSnapEngine {
 
   private updateRings(dt: number): void {
     for (const ring of this.rings) {
-      if (!ring.captured) {
+      if (!ring.captured && !(this.exploring&&this.flightStop>=4&&this.orb.mode==='flying')) {
         if (ring.driftAmp > 0 || ring.driftAmpY > 0) {
           ring.driftPhase += ring.driftSpeed * dt;
           ring.x = ring.baseX + Math.sin(ring.driftPhase) * ring.driftAmp;
@@ -1816,11 +1866,13 @@ export class OrbitSnapEngine {
         }
         if (ring.pulseAmp > 0) {
           ring.pulsePhase += ring.pulseSpeed * dt;
-          ring.radius = ring.baseRadius + Math.sin(ring.pulsePhase) * ring.pulseAmp;
+          const wave=Math.sin(ring.pulsePhase);
+          const portal=this.exploring&&this.flightStop===7&&ring.index%5===0;
+          ring.radius = ring.baseRadius + (portal?1+wave:wave)*ring.pulseAmp;
           ring.captureRadius = ring.radius * BASE_CAPTURE_MULTIPLIER;
           ring.perfectRadius = ring.radius * 0.42;
         }
-      } else {
+      } else if(ring.captured) {
         if (Math.abs(ring.radius - ring.baseRadius) > 0.05) {
           const ease = 1 - Math.exp(-10 * dt);
           ring.radius = lerp(ring.radius, ring.baseRadius, ease);
@@ -1876,7 +1928,8 @@ export class OrbitSnapEngine {
       }
     }
 
-    this.orb.angle += ring.angularSpeed * ring.direction * speedFactor * chronoFactor * dt;
+    if(this.exploring&&this.phase==='playing')this.orbitAge+=dt;
+    this.orb.angle += this.orbitRate() * ring.angularSpeed * ring.direction * speedFactor * chronoFactor * dt;
 
     let displayRadius = ring.radius;
     if (this.orb.snapTimer < this.orb.snapDuration) {
@@ -2307,6 +2360,12 @@ export class OrbitSnapEngine {
 
     const wasFirstJump = this.successfulJumps === 0;
     this.successfulJumps += 1;
+    if (this.expedition && this.mode === 'endless') {
+      this.flightTrace.push({x:ring.x,y:ring.y,perfect:isPerfect});
+      if(this.flightTrace.length>24)this.flightTrace.shift();
+      this.stats.expeditionJumps += 1;
+      if (this.persist) saveStats(this.stats);
+    }
     if (!this.stats.onboardingCompleted) {
       this.stats.onboardingCompleted = true;
       if (this.persist) saveStats(this.stats);
@@ -2331,6 +2390,7 @@ export class OrbitSnapEngine {
     }
 
     this.currentRingIndex = finalIndex;
+    this.orbitAge=0;
     this.targetCameraY = ring.y;
 
     // Re-center any upcoming uncollected Chrono Crystal onto the exact live reachable tangent chord from captured ring
@@ -2407,6 +2467,24 @@ export class OrbitSnapEngine {
 
     const perks = this.getActivePerks();
     const wasFever = this.feverActive;
+    // Count physical perfect landings, not turbo streak credits. No overlapping charges.
+    const boosted=this.exploring && this.novaLeft>0;
+    let ignition=false;
+    if(boosted)this.novaLeft--;
+    else if(this.exploring){
+      this.novaCharge=isPerfect?this.novaCharge+1:0;
+      if(this.novaCharge===5){
+        this.novaCharge=0;
+        this.novaLeft=3;
+        ignition=true;
+      }
+    }
+    const finale=boosted && !this.novaLeft;
+    if(ignition||finale){
+      this.shockwaves.push({x:ring.x,y:ring.y,radius:ring.radius*.3,maxRadius:ring.radius*(ignition?3:2),
+        color:ignition?'#ff963c':'#fff4b1',lineWidth:3,age:0,maxAge:.58});
+      this.spawnParticles(ring.x,ring.y,ignition?18:10,'#fff2b0',75,210);
+    }
     let gained: number;
 
     // Record compact per-shot outcome for the Game Over strip & Wordle-style share card
@@ -2434,11 +2512,12 @@ export class OrbitSnapEngine {
       if (triggerWarp) gained += 5 + perks.shardWarpBonus;
       else if (skipped > 0) gained += skipped * 4;
 
+      if(boosted)gained*=2;
       this.addScore(gained);
       this.hitStopTimer = HITSTOP_PERFECT_SECONDS;
       this.triggerShake(0.15, triggerWarp ? 8 : this.feverActive ? 6.5 : 4.5);
 
-      const burstColor = triggerWarp
+      const burstColor = this.exploring ? (ignition||boosted ? "#fff6be" : "#ffd263") : triggerWarp
         ? WARP_RING_COLOR
         : wasTurbo
           ? TURBO_RING_COLOR
@@ -2458,7 +2537,7 @@ export class OrbitSnapEngine {
         maxAge: 0.48,
       });
 
-      const label = triggerWarp
+      const label = ignition?'SUPERNOVA!':finale?'NOVA FINALE':boosted?'2× PERFECT':this.exploring&&this.novaCharge===4?'ONE MORE!':triggerWarp
         ? 'WARP SKIP!'
         : wasTurbo
           ? 'TURBO PERFECT!'
@@ -2499,9 +2578,10 @@ export class OrbitSnapEngine {
         this.feverShield = false;
       }
       gained = (wasTurbo ? 2 : 1) + skipped * 3;
+      if(boosted)gained*=2;
       this.addScore(gained);
 
-      const snapColor = wasTurbo ? TURBO_RING_COLOR : this.palette.primary;
+      const snapColor = boosted ? "#ffcf63" : wasTurbo ? TURBO_RING_COLOR : this.palette.primary;
       this.spawnParticles(snapX, snapY, 14, snapColor, 60, 190);
       this.shockwaves.push({
         x: ring.x,
@@ -2517,7 +2597,7 @@ export class OrbitSnapEngine {
         x: ring.x,
         y: ring.y - ring.radius - 10,
         vy: -48,
-        text: wasTurbo ? `TURBO +${gained}` : skipped > 0 ? `SKIP +${gained}` : `+${gained}`,
+        text: boosted ? (finale?"NOVA FINALE +":"2× SNAP +")+gained : wasTurbo ? `TURBO +${gained}` : skipped > 0 ? `SKIP +${gained}` : `+${gained}`,
         color: snapColor,
         scale: 0.95,
         age: 0,
@@ -2611,6 +2691,14 @@ export class OrbitSnapEngine {
     }
 
     // Challenge mode & revived runs are strictly isolated from Classic Endless/Daily rankings & ghost records
+    if(this.exploring){
+      if(this.score>this.stats.expeditionBest){
+        this.stats.expeditionBest=this.score;
+        this.isNewBest=true;
+        if(this.persist)saveStats(this.stats);
+      }
+      return;
+    }
     if (this.mode === 'challenge' || this.revivesUsedThisRun > 0) {
       return;
     }
@@ -2711,6 +2799,7 @@ export class OrbitSnapEngine {
 
   private triggerFreeRecovery(reason: FailReason): void {
     this.freeRecoveryAvailable = false;
+    this.novaCharge=this.novaLeft=0;
     this.freeRecoveryUsedThisRun = true;
     this.stats.firstRunRecoveryUsed = true;
     if (this.persist) saveStats(this.stats);
@@ -2832,6 +2921,7 @@ export class OrbitSnapEngine {
     this.bulletTimeTimer = 0;
     this.timeScale = 1;
     this.grazeEdgeFlash = 0;
+    this.novaCharge=this.novaLeft=0;
     this.feverActive = false;
     this.feverShield = false;
     this.streak = 0;
@@ -2901,7 +2991,8 @@ export class OrbitSnapEngine {
     const effectiveOrb = getEffectiveOrbId(this.stats);
     const snapNickname = sanitizeGuestNickname(this.stats.guestNickname);
 
-    if (this.mode !== 'challenge' && this.score > 0) {
+    if (this.exploring) this.stats.expeditionBest=Math.max(this.score,this.stats.expeditionBest);
+    if (!this.exploring && this.mode !== 'challenge' && this.score > 0) {
       if (this.revivesUsedThisRun === 0) {
         if (!this.classicRecordedThisRun) {
           this.classicRecordedThisRun = true;
@@ -3001,7 +3092,7 @@ export class OrbitSnapEngine {
       unlockedAchievementNames: prog.unlockedAchievements.map((a) => a.name),
     };
 
-    if (this.isNewBest && this.mode !== 'challenge' && this.revivesUsedThisRun === 0) {
+    if (!this.exploring && this.isNewBest && this.mode !== 'challenge' && this.revivesUsedThisRun === 0) {
       if (this.mode === 'daily') {
         this.stats.dailyBestGhost = this.runGhostTimeline.map((pt) => ({ ...pt }));
       } else {

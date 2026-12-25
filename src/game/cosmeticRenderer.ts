@@ -285,6 +285,26 @@ export function drawStyledOrbTrail(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  if (trailStyle === 'lunar') {
+    for(let i=1;i<trail.length;i++){
+      const a=trail[i-1],b=trail[i], f=i/trail.length;
+      const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+      const width=(1-f)*orbRadius*.8;
+      for(const k of [-1,0,1]){
+        const x=-dy/len*width*k,y=dx/len*width*k;
+        ctx.globalAlpha=Math.min(.95,f*1.3);
+        ctx.strokeStyle=k===0?'#ecffff':k===1?'#67caff':'#b89aff';
+        ctx.lineWidth=k===0?1+f*3:1.6;
+        ctx.beginPath();ctx.moveTo(a.x+x,a.y+y);ctx.lineTo(b.x+x,b.y+y);ctx.stroke();
+        if(k===0 || i%4!==0) continue;
+        const sz=1.6+Math.sin(elapsed*6+i);
+        ctx.fillStyle='#f0ffff';ctx.beginPath();
+        const cx=b.x+x*1.8,cy=b.y+y*1.8;
+        ctx.moveTo(cx,cy-sz*1.7);ctx.lineTo(cx+sz,cy);ctx.lineTo(cx,cy+sz*1.7);ctx.lineTo(cx-sz,cy);ctx.fill();
+      }
+    }
+    ctx.restore();return;
+  }
   if (trailStyle === 'lightning') {
     const pts: { x: number; y: number; life: number; color: string }[] = [];
     for (let i = 0; i < trail.length; i++) {

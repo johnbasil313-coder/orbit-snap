@@ -68,6 +68,8 @@ export function makeDefaultStats(today = getTodayDateString()): PersistentStats 
     dailyDate: today,
     bestStreak: 0,
     totalRuns: 0,
+    expeditionJumps: 0,
+    expeditionBest: 0,
     totalPerfects: 0,
     shards: 0,
     bestGhost: [],
@@ -321,7 +323,7 @@ export function sanitizeStats(
   if (!ownedTrailsRaw.includes('ribbon')) ownedTrailsRaw.unshift('ribbon');
   const ownedTrails = Array.from(new Set(ownedTrailsRaw));
   const selectedTrail: TrailStyleId =
-    parsed.selectedTrail && VALID_TRAIL_IDS.has(parsed.selectedTrail)
+    parsed.selectedTrail && VALID_TRAIL_IDS.has(parsed.selectedTrail) && (parsed.selectedTrail !== 'lunar' || (Number.isSafeInteger(parsed.expeditionJumps) && (parsed.expeditionJumps ?? 0)>=10))
       ? parsed.selectedTrail
       : 'ribbon';
 
@@ -474,6 +476,8 @@ export function sanitizeStats(
       typeof parsed.totalRuns === 'number' && parsed.totalRuns >= 0
         ? Math.floor(parsed.totalRuns)
         : 0,
+    expeditionBest: Number.isSafeInteger(parsed.expeditionBest) && (parsed.expeditionBest??0)>0 ? parsed.expeditionBest! : 0,
+    expeditionJumps: Number.isSafeInteger(parsed.expeditionJumps) && (parsed.expeditionJumps ?? 0)>0 ? parsed.expeditionJumps! : 0,
     totalPerfects:
       typeof parsed.totalPerfects === 'number' && parsed.totalPerfects >= 0
         ? Math.floor(parsed.totalPerfects)

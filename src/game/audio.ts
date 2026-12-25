@@ -1,3 +1,4 @@
+
 import type { AudioThemeId, GameEvent, GamePhase } from './types';
 
 // Pentatonic major scale (C5 -> E6) for ascending Perfect Snap dopamine hits
@@ -92,6 +93,23 @@ const DEEPSPACE_PROGRESSION = [
   },
 ];
 
+// Each chart has a tonal centre, four bass roots, drum grid and two-bar call.
+// Pitch digits index a minor pentatonic scale. Dots leave space for timing cues.
+const charts = [
+  [122,110,[0,-4,3,-2],'K...S..kK...S...','0.2.4..32.1.2.4.','5..42.3.1..20...','triangle'],
+  [116,146.83,[0,3,-2,-5],'K..kS...K.k.S...','4..1..3.2...0.1.','5.4..2..3..1..0.','sine'],
+  [132,98,[0,0,-2,3],'K..KS.k...K.S.k.','0..0.2..1.0..3..','2.1..0.4..3.2...','sawtooth'],
+  [136,82.41,[0,-2,0,3],'K..k..K.S..K..k.','0...3.2..0...1..','0..2..4.3...2.0.','triangle'],
+  [124,130.81,[0,-5,3,-2],'K...S.K...k.S...','..5.4..2..4.3..1','..4.2..0.1..2...','sine'],
+  [119,92.5,[0,3,5,3],'K....kS.K..kS...','..0..3..1..2..4.','..2.0..1..3..0..','triangle'],
+  [126,123.47,[0,-4,-2,3],'K...S...K..KS..k','0...2...4..5..3.','2..3.4..5...4...','sine'],
+  [129,103.83,[0,-2,3,-5],'K.k...S..K..S.k.','3..0.4....1..0..','4...1.3..5..2...','square'],
+  [138,116.54,[0,5,3,0],'K..K..S.K..K..S.','0..2..4..1..3..5','4..3..1..2..0...','triangle'],
+  [121,87.31,[0,-2,-4,-2],'K...S..K..K.S...','0.1..2.0....3.2.','4.2..1..0..1..2.','sawtooth'],
+  [140,110,[0,3,-5,-2],'K..kS.K.K.k.S.K.','0.1.2.4.5.4.2.1.','1.2.3.5.4..2..0.','triangle']
+] as const;
+const intervals=[0,3,5,7,10,12];
+
 export interface MusicState {
   phase: GamePhase;
   tier: number;
@@ -170,7 +188,7 @@ export class SoundEngine {
     if (!this.ctx) return;
     if (paused && this.ctx.state === 'running') {
       void this.ctx.suspend().catch(() => {});
-    } else if (!paused && this.ctx.state === 'suspended' && !this.muted) {
+    } else if (!paused && (this.ctx.state === 'suspended'||String(this.ctx.state)==='interrupted') && !this.muted) {
       void this.ctx.resume().catch(() => {});
       this.nextStepTime = this.ctx.currentTime + 0.05;
     }
@@ -190,7 +208,7 @@ export class SoundEngine {
       this.startSequencer();
     }
 
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended'||String(this.ctx.state)==='interrupted') {
       void this.ctx
         .resume()
         .then(() => {
@@ -230,6 +248,7 @@ export class SoundEngine {
 
     this.musicFilter.connect(this.musicMaster);
     this.musicMaster.connect(this.masterComp);
+
 
     // Precompute reusable 0.3s white noise buffer for shooting whoosh, hats, snare, crash
     const len = Math.floor(ctx.sampleRate * 0.3);
@@ -307,6 +326,8 @@ export class SoundEngine {
   }
 
   private getCurrentBpm(): number {
+    if(charts[this.destination] && this.musicState.phase==='playing')
+      return charts[this.destination][0]+Math.min(4,this.musicState.tier)*2+(this.musicState.fever?5:0);
     if (this.theme === 'chiptune') {
       if (this.musicState.phase === 'title') return 124;
       if (this.musicState.phase === 'gameover') return 116;
@@ -325,9 +346,45 @@ export class SoundEngine {
     return this.musicState.fever ? base + 5 : base;
   }
 
+  public destination = -1;
+
+  private phrase=0;
+  private scoreWorld(step:number,time:number){
+    const id=this.destination, chart=charts[id];
+    if(!chart || this.musicState.phase!=='playing')return;
+    if(step===0)this.phrase=(this.phrase+1)%4;
+    const [,root,roots,grid,call,response,voice]=chart;
+    const bar=Math.floor(step/16)%4, beat=step%16, d=15/this.getCurrentBpm();
+    const bass=root*2**(roots[bar]/12);
+    const drum=grid[beat];
+    if(drum==='K'||drum==='k')this.scheduleKick(time,drum==='K'?.55:.32);
+    if(drum==='S')this.scheduleSnare(time,.22);
+    if(beat%4===2 || (this.musicState.fever&&beat%2))this.scheduleHiHat(time,.10);
+    if(drum==='K'||beat===(id%2?7:10))this.scheduleBassNote(bass,time,d*2.7,.23);
+    if(beat===0){
+      this.scheduleSubNote(bass/2,time,d*6,.16);
+      if([0,5,6,9].includes(id))for(const mult of [2,3])this.schedulePadNote(bass*mult,time,d*14,.082);
+    }
+    const key=(bar%2?response:call)[beat];
+    if(key===undefined||key==='.')return;
+    const degree=Number(key);
+    const answer=bar>=2 && this.phrase%2===0;
+    const hz=root*4*2**(intervals[answer?5-degree:degree]/12);
+    const wave=this.theme==='chiptune'?'square':this.theme==='deepspace'?'sine':voice;
+    const level=wave==='square'?.072:wave==='sawtooth'?.092:.19;
+    this.schedulePluck(hz,time,d*([1,4,6].includes(id)?3.9:1.75),level,wave);
+    if(id===4||id===1)this.schedulePluck(hz*(id===4?2:.5),time+d*.12,d*2,.082,'sine');
+    if(id===3||id===9)this.scheduleLeadNote(hz/2,time,d*2,.12);
+    if((id===5||id===7||this.musicState.fever)&&beat<13)this.schedulePluck(hz,time+d*2,d*1.6,.065,'sine');
+  }
+
   private scheduleMusicStep(step: number, time: number): void {
     if (!this.ctx || !this.musicFilter) return;
 
+    if(charts[this.destination]&&this.musicState.phase==='playing'){
+      this.scoreWorld(step,time);
+      return;
+    }
     if (this.theme === 'chiptune') {
       this.scheduleChiptuneStep(step, time);
       return;
@@ -672,6 +729,7 @@ export class SoundEngine {
         this.playSnap();
         break;
       case 'perfect':
+
         this.playPerfect(event.streak ?? 1);
         break;
       case 'feverStart':
@@ -746,7 +804,7 @@ export class SoundEngine {
     if (this.muted) return null;
     if (!this.ctx) this.unlock();
     if (!this.ctx || !this.sfxBus) return null;
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended'||String(this.ctx.state)==='interrupted') {
       void this.ctx.resume().catch(() => {});
     }
     return this.ctx;

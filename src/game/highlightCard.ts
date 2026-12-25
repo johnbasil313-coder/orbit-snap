@@ -406,7 +406,7 @@ interface CapacitorImageShareWindow extends Window {
   };
 }
 
-function getNativeShareImageFn(): HighlightCardShareCapabilities['nativeShareImage'] | undefined {
+export function getNativeShareImageFn(): HighlightCardShareCapabilities['nativeShareImage'] | undefined {
   if (typeof window === 'undefined') return undefined;
   const cap = (window as CapacitorImageShareWindow).Capacitor;
   if (!cap?.isNativePlatform?.()) return undefined;

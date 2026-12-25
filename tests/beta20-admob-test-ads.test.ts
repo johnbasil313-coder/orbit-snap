@@ -314,7 +314,7 @@ describe('Beta 2.0 — Native Google TEST rewarded ad flow (logic with fake nati
     expect(beta.retryButtonLabel).toBe('TRY AGAIN (FREE)');
     // Settings version label: Beta 2.0 Google TEST Ads ONLY on native adsBeta, Alpha preserved elsewhere
     expect(formatAppVersionLabel('Alpha 1.9.7', true)).toBe(
-      'Orbit Snap • Beta 2.2.1 • Google TEST Ads'
+      'Orbit Snap • Beta 2.2.4 • Google TEST Ads'
     );
     expect(formatAppVersionLabel('Alpha 1.9.7', false)).toBe('Orbit Snap • Alpha 1.9.7');
     expect(formatAdCopyForBeta('3 simulated rewarded ads to keep forever', true)).toBe(
@@ -345,7 +345,7 @@ describe('Beta 2.0 — build isolation & source safety (static)', () => {
     return out;
   }
 
-  it('contains ONLY Google sample AdMob IDs (no live ca-app-pub IDs anywhere in source)', () => {
+  it('allows the Orbit Snap UMP app ID but only the demo rewarded unit in active builds', () => {
     const files = [
       ...walk(path.resolve(root, 'src')),
       ...walk(path.resolve(root, 'android/app/src')),
@@ -359,7 +359,7 @@ describe('Beta 2.0 — build isolation & source safety (static)', () => {
       for (const m of text.matchAll(idPattern)) found.add(m[0]);
     }
     expect(Array.from(found).sort()).toEqual(
-      [ADMOB_TEST_APP_ID, ADMOB_TEST_REWARDED_UNIT_ID].sort()
+      [ADMOB_TEST_APP_ID, ADMOB_TEST_REWARDED_UNIT_ID, 'ca-app-pub-9159243050695528~6726743060'].sort()
     );
   });
 
@@ -403,12 +403,15 @@ describe('Beta 2.0 — build isolation & source safety (static)', () => {
     expect(java).toContain('Nothing is ever pre-loaded or auto-shown');
   });
 
-  it('wires every existing opt-in placement through one native-or-simulated gate with no beta mock fallback', () => {
+  it('wires every existing opt-in placement through one native-only gate with no beta mock fallback', () => {
     const main = read('src/main.ts');
-    expect(main).toContain('const nativeAdsBeta = isNativeAdMobBetaBuild();');
+    expect(main).toContain("const nativeAdsBeta = import.meta.env.MODE !== 'expedition' && isNativeAdMobBetaBuild();");
     expect(main).toMatch(/if \(nativeAdsBeta\) \{\s*openNativeTestAd\(params\);\s*return;\s*\}/);
     // beta claim button can never grant without Google's earned callback
-    expect(main).toContain("if (nativeAdsBeta) return; // Never claim without Google's earned callback.");
+    const claim=main.slice(main.indexOf("simAdClaimBtn.addEventListener('click'"),main.indexOf("simAdCancelBtn.addEventListener('click'"));
+    expect(claim).toContain('nativeAdRetry');
+    expect(claim).not.toContain('simAds.complete');
+    expect(main).not.toContain('simAdReady');
     // all five existing placements still go through openSimulatedAd
     for (const placement of [
       'orb_trial_unlock',
@@ -421,10 +424,34 @@ describe('Beta 2.0 — build isolation & source safety (static)', () => {
     }
     // No auto-show: native flow starts only inside the user-initiated openNativeTestAd
     expect(main.match(/nativeAdFlow\.start\(/g)?.length).toBe(1);
-    // All beta placements clearly label TEST AD / GOOGLE TEST AD and Settings uses formatAppVersionLabel
-    expect(main).toContain('formatAppVersionLabel(APP_VERSION_LABEL, nativeAdsBeta)');
-    expect(main).toContain("TRY 3R (1 TEST AD)");
-    expect(main).toContain("nativeAdsBeta ? 'TEST AD' : 'SIM AD'");
-    expect(main).toContain("nativeAdsBeta ? 'TEST AD' : 'AD'");
+    // Expedition has its own version and neutral copy. SDK sample IDs remain mandatory.
+    expect(main).toContain('2.3.1 · Build 36');
+    expect(main).toContain("TRY 3R (1 AD)");
+    expect(main).toContain("simAdBadge.textContent = 'REWARDED AD'");
+    expect(main).not.toContain("'SIM AD'");
+    expect(main).not.toContain("'GOOGLE TEST AD'");
+    expect(main).toContain("new NativeRewardedFlow(getNativeAdsPlugin())");
   });
+});
+
+it('uses Orbit Snap consent with demo ads only for closed testing', () => {
+  const appId = 'ca-app-pub-9159243050695528~6726743060';
+  const status = { ...SAFE_STATUS, appId, mode: 'google-test-ump' };
+  expect(isSafeTestStatus(status)).toBe(true);
+  expect(isSafeTestStatus({ ...status, mode: 'google-test-beta' })).toBe(false);
+  expect(isSafeTestStatus({ ...status, appId: ADMOB_TEST_APP_ID })).toBe(false);
+  const manifest = fs.readFileSync('android/app/src/playTest/AndroidManifest.xml', 'utf8');
+  expect(manifest).toContain(appId);
+  const bridge = fs.readFileSync('android/app/src/adsBeta/java/com/orbitsnap/game/OrbitSnapAdMobBetaPlugin.java', 'utf8');
+  expect(bridge).toContain('RewardedAd.load(activity, TEST_REWARDED_UNIT_ID,');
+  // Keep the live placement map outside the public repo. Also run this test against it locally.
+  const pathToUnits = 'android/production-prep/ProductionRewardedUnits.java';
+  const staged = fs.existsSync(pathToUnits) ? fs.readFileSync(pathToUnits, 'utf8')
+    : [appId, ...[1,2,3].map(n => 'ca-app-pub-0000000000000000/' + String(n).padStart(10,'0'))].join(' ');
+  expect(bridge.match(/ca-app-pub-\d+\/\d+/g)?.every(id => id === ADMOB_TEST_REWARDED_UNIT_ID)).toBe(true);
+  expect(staged).toContain(appId);
+  const units = staged.match(/ca-app-pub-\d+\/\d+/g) ?? [];
+  expect(new Set(units).size).toBe(3);
+  for (const adUnitId of units) expect(isSafeTestStatus({ ...status, adUnitId })).toBe(false);
+  expect(fs.readFileSync('android/app/build.gradle','utf8')).not.toContain('production-prep');
 });

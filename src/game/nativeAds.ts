@@ -1,12 +1,8 @@
 /**
- * Orbit Snap Beta 2.0 — Native Google AdMob REWARDED TEST-ad bridge (debug beta build only).
- *
- * Safety model:
- * - ONLY Google's public sample IDs are ever accepted (app + rewarded unit). Any other ID reported by the
- *   native plugin makes the flow refuse to show an ad (`failed`/`unsafe_config`). No live IDs exist in source.
- * - The native plugin `OrbitSnapAdMobBeta` is compiled ONLY into the explicit `adsBeta` Gradle build type.
- *   Every other build (web guest, other Android builds) has no such plugin, so `isNativeAdMobBetaBuild()` is
- *   false there and the existing Simulated Rewarded Ad flow stays untouched; no ad request is ever made.
+ * Orbit Snap rewarded test ads. adsBeta uses Google's sample app for consent.
+ * playTest uses Orbit Snap's published UMP message. Both require the demo rewarded unit.
+ * The native plugin checks the manifest independently before UMP or ad requests.
+ * Production placement routing is staged outside the Android build.
  * - In the beta build there is NO simulated/mock fallback: failures return to the originating screen with
  *   nothing charged and a free retry.
  * - Rewards are granted exactly once, ONLY when the native `onUserEarnedRewardListener` reported `earned: true`
@@ -18,6 +14,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 export const ADMOB_TEST_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
 export const ADMOB_TEST_REWARDED_UNIT_ID = 'ca-app-pub-3940256099942544/5224354917';
 export const NATIVE_ADS_PLUGIN_NAME = 'OrbitSnapAdMobBeta';
+export const UMP_APP_ID = 'ca-app-pub-9159243050695528~6726743060';
 export const NATIVE_ADS_MODE = 'google-test-beta';
 /** JS-side watchdog for the load phase only (the native plugin has its own load timeout). */
 export const NATIVE_AD_WATCHDOG_MS = 30000;
@@ -31,6 +28,7 @@ export type NativeAdOutcome =
   | 'busy';
 
 export type NativeAdFailureKind =
+  | 'privacy'
   | 'no_fill'
   | 'network'
   | 'timeout'
@@ -62,6 +60,7 @@ export interface NativeAdStateEvent {
 }
 
 export interface NativeAdsPlugin {
+  adPrivacy?(options: {action:'refresh'|'form'|'options'}): Promise<import('./adPrivacy').PrivacyStatus>;
   getStatus(): Promise<NativeAdsStatus>;
   showRewarded(options: {
     sessionId: string;
@@ -98,13 +97,13 @@ export function isNativeAdMobBetaBuild(): boolean {
   }
 }
 
-/** True only when the status reports Google's sample IDs in test mode. */
+/** True only when the status reports an approved consent configuration and the sample ad unit. */
 export function isSafeTestStatus(status: NativeAdsStatus | null | undefined): boolean {
   return (
     !!status &&
     status.available === true &&
-    status.mode === NATIVE_ADS_MODE &&
-    status.appId === ADMOB_TEST_APP_ID &&
+    ((status.mode === NATIVE_ADS_MODE && status.appId === ADMOB_TEST_APP_ID) ||
+      (status.mode === 'google-test-ump' && status.appId === UMP_APP_ID)) &&
     status.adUnitId === ADMOB_TEST_REWARDED_UNIT_ID
   );
 }
@@ -297,6 +296,7 @@ export class NativeRewardedFlow {
 /** Human-readable, non-alarming explanation shown when a Google test ad fails (nothing is ever charged). */
 export function describeNativeAdFailure(kind: NativeAdFailureKind | undefined): string {
   switch (kind) {
+    case 'privacy': return 'Ads are off. Check Ad privacy in Settings.';
     case 'no_fill':
       return 'No Google test ad was available right now.';
     case 'network':
@@ -320,7 +320,7 @@ export function describeNativeAdFailure(kind: NativeAdFailureKind | undefined): 
  */
 export function formatAppVersionLabel(baseVersionLabel: string, isNativeBeta: boolean): string {
   return isNativeBeta
-    ? 'Orbit Snap • Beta 2.2.1 • Google TEST Ads'
+    ? 'Orbit Snap • Beta 2.2.4 • Google TEST Ads'
     : `Orbit Snap • ${baseVersionLabel}`;
 }
 

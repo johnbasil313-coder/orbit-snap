@@ -423,3 +423,17 @@ export function extractChallengeTokenFromUrl(rawUrl: string): string | null {
     return null;
   }
 }
+
+/** The share sheet sends prose plus one URL. Android single-line inputs may strip newlines. */
+export function manualChallengeToken(input: string): string | null {
+  const value = input.trim();
+  if (!value || value.length > MAX_INPUT_URL_LENGTH) return null;
+  if (/^[A-Za-z0-9_-]{20,6000}$/.test(value)) return value;
+  const links = value.match(/(?:https?|orbitsnap):\/\//gi);
+  if (links?.length !== 1) return null;
+  const start = value.indexOf(links[0]);
+  if (start && !/[\s:]/.test(value[start-1])) return null;
+  const url = value.slice(start).split(/\s/,1)[0].replace(/[.,!)]+$/,'');
+  const token = extractChallengeTokenFromUrl(url);
+  return token && /^[A-Za-z0-9_-]{20,6000}$/.test(token) ? token : null;
+}

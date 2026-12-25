@@ -1,3 +1,6 @@
+import {SkyDirector,calm} from './sky';
+import {drawWorld,drawMars,drawOuter} from './worlds';
+
 import {
   AIM_GREEN_COLOR,
   BASE_CAPTURE_MULTIPLIER,
@@ -91,11 +94,14 @@ export class OrbitSnapRenderer {
     this.height = Math.max(1, rect.height || window.innerHeight);
     this.dpr = Math.min(window.devicePixelRatio || 1, this.quality.maxDpr);
 
+    if (this.canvas.width === Math.round(this.width * this.dpr) &&
+        this.canvas.height === Math.round(this.height * this.dpr) && this.cachedBgKey) return;
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
     this.cachedBgKey = '';
   }
 
+  private director=new SkyDirector();
   public render(engine: OrbitSnapEngine): void {
     const ctx = this.ctx;
     ctx.save();
@@ -117,16 +123,25 @@ export class OrbitSnapRenderer {
     ctx.fillStyle = this.cachedBgGrad;
     ctx.fillRect(0, 0, w, h);
 
+    const exploring=engine.exploring,stop=engine.flightStop;
+    const muted=calm(),low=this.quality.tier==='low',clock=muted||low?0:engine.elapsed;
+    const aimAssist=engine.getAimAssistInfo();
+    const scenic=exploring&&stop<2;
+    if(scenic)drawWorld(ctx,w,h,stop===1,clock,engine.phase==='playing',low);
+    if(exploring && stop===2)drawMars(ctx,w,h,clock);
+    if(exploring && stop>=3)drawOuter(ctx,w,h,stop,clock,low);
+
     // 2. Round-coloured soft nebula clouds (framed off-center so aiming corridor stays ultra-clean)
-    if (this.quality.enableAmbientAura) {
+    if (!scenic && !exploring && this.quality.enableAmbientAura) {
       this.drawNebula(ctx, engine, w, h);
     }
 
     // 3. Multi-layer parallax starfield & rare shooting stars (grid removed in Alpha 1.1)
     this.drawStars(ctx, engine, w, h);
-    if (this.quality.tier !== 'low') {
+    if (!low&&!muted&&!exploring) {
       this.drawShootingStars(ctx, engine, w, h);
     }
+
 
     // Compute world-to-screen transform (including subtle Bullet-Time camera zoom pulse)
     const baseScale = Math.min(w / WORLD_WIDTH, h / 720);
@@ -135,10 +150,24 @@ export class OrbitSnapRenderer {
     const anchorScreenY =
       engine.phase === 'title' ? h * (h < 680 ? 0.56 : 0.57) : h * 0.68;
 
+    if(exploring){
+      if(!muted)this.director.draw(ctx,engine,w,h,scale,anchorScreenY,aimAssist);
+      if(engine.phase==='playing'){
+        ctx.fillStyle=stop===2?'#03051c55':'#0207192b';ctx.fillRect(0,0,w,h);
+        for(const target of [engine.getCurrentRing(),engine.getNextRing()]){
+          if(!target)continue;
+          const x=w/2+target.x*scale,y=anchorScreenY+(target.y-engine.cameraY)*scale;
+          const r=(target.radius+48)*scale;
+          const veil=ctx.createRadialGradient(x,y,0,x,y,r);
+          veil.addColorStop(0,'#03071b99');veil.addColorStop(.62,'#03071b88');veil.addColorStop(1,'#03071b00');
+          ctx.fillStyle=veil;ctx.fillRect(x-r,y-r,2*r,2*r);
+        }
+      }
+    }
     // Apply camera + screen shake transform for world entities
     let shakeX = 0;
     let shakeY = 0;
-    if (engine.shakeTime > 0) {
+    if (!muted && engine.shakeTime > 0) {
       const intensity = engine.shakeMagnitude * clamp(engine.shakeTime / 0.25, 0, 1);
       shakeX = (Math.random() * 2 - 1) * intensity;
       shakeY = (Math.random() * 2 - 1) * intensity;
@@ -172,11 +201,11 @@ export class OrbitSnapRenderer {
     this.drawLaserGates(ctx, engine);
 
     // 7. Shockwaves & Warp Hyperspace Beams (behind rings/orb for clean glow)
-    this.drawShockwaves(ctx, engine);
+    if(!muted)this.drawShockwaves(ctx, engine);
     this.drawWarpBeams(ctx, engine);
 
     // 8. Rings & Blockers (with Green Aiming Indicator for first 3 successful jumps)
-    const aimAssist = engine.getAimAssistInfo();
+
     for (let i = 0; i < engine.rings.length; i++) {
       const ring = engine.rings[i];
       const isCurrent = i === engine.currentRingIndex;
@@ -193,6 +222,16 @@ export class OrbitSnapRenderer {
       );
     }
 
+    if(currentRing && engine.weatherWarning && engine.orb.mode==='orbit' && engine.phase==='playing'){
+      ctx.save();
+      ctx.strokeStyle='#ffcb84';
+      ctx.lineWidth=1.6;
+      ctx.globalAlpha=muted ? .48 : .35+.32*engine.warningPulse;
+      ctx.beginPath();
+      ctx.arc(currentRing.x,currentRing.y,currentRing.radius*.76,0,Math.PI*2);
+      ctx.stroke();
+      ctx.restore();
+    }
     // 8b. Green Aiming Sweet-Spot Arc & Animated First-Time Tutorial Demo on Jumps 0..2
     if (
       aimAssist.active &&
@@ -215,7 +254,7 @@ export class OrbitSnapRenderer {
     this.drawOrb(ctx, engine, aimAssist);
 
     // 11. Particles & Floating Score Popups
-    this.drawParticles(ctx, engine);
+    if(!muted)this.drawParticles(ctx, engine);
     this.drawFloatingTexts(ctx, engine);
 
     ctx.restore();
@@ -237,7 +276,7 @@ export class OrbitSnapRenderer {
       ctx.fillRect(0, 0, w, h);
     }
 
-    if (engine.feverActive) {
+    if (!muted && engine.feverActive) {
       const pulse = 0.1 + Math.sin(engine.elapsed * 8) * 0.04;
       const vig = ctx.createRadialGradient(
         w * 0.5,
@@ -253,7 +292,7 @@ export class OrbitSnapRenderer {
       ctx.fillRect(0, 0, w, h);
     }
 
-    if (engine.grazeEdgeFlash > 0.005) {
+    if (!muted && engine.grazeEdgeFlash > 0.005) {
       const f = clamp(engine.grazeEdgeFlash, 0, 1);
       const cx = w * 0.5;
       const cy = h * 0.5;
@@ -267,7 +306,7 @@ export class OrbitSnapRenderer {
       ctx.fillRect(0, 0, w, h);
     }
 
-    if (engine.flashAlpha > 0.005) {
+    if (!muted && engine.flashAlpha > 0.005) {
       ctx.save();
       ctx.globalAlpha = engine.flashAlpha;
       ctx.fillStyle = engine.flashColor;
@@ -365,16 +404,17 @@ export class OrbitSnapRenderer {
     h: number
   ): void {
     ctx.save();
+    const moving=!calm(),depth=engine.exploring?.26:.45;
     for (const star of engine.stars) {
       // Skip farthest faint layer on low-tier devices to save fill calls
       if (this.quality.tier === 'low' && star.layer === 0) continue;
       const sx = star.x * w;
-      const rawY = star.y * h - engine.cameraY * star.depth * 0.45;
+      const rawY = star.y * h - (moving?engine.cameraY:0) * star.depth * depth;
       const sy = ((rawY % h) + h) % h;
-      const twinkle = this.quality.enableStarTwinkle
+      const twinkle = moving && this.quality.enableStarTwinkle
         ? 0.72 + 0.28 * Math.sin(engine.elapsed * (1.6 + star.layer * 0.7) + star.x * 23)
         : 0.88;
-      ctx.globalAlpha = star.alpha * twinkle;
+      ctx.globalAlpha = star.alpha * twinkle*(engine.exploring?(star.layer===0?.34:.63):1);
       ctx.fillStyle = engine.feverActive ? '#fff3b0' : star.tint;
       ctx.beginPath();
       ctx.arc(sx, sy, star.size, 0, Math.PI * 2);
@@ -597,6 +637,7 @@ export class OrbitSnapRenderer {
       ring.flipTimer <= 0.48 &&
       Math.sin(engine.elapsed * 45) > 0;
 
+    const lunar = engine.exploring && engine.flightStop===1;
     const primaryColor = glitchTelegraph
       ? '#ffffff'
       : specialColor ??
@@ -604,8 +645,8 @@ export class OrbitSnapRenderer {
           ? FEVER_COLOR
           : engine.chronoJumpsRemaining > 0 && isCurrent
             ? CHRONO_COLOR
-            : palette.primary);
-    const targetColor = specialColor ?? (isNext ? palette.accent : palette.secondary);
+            : lunar ? '#a9dbff' : palette.primary);
+    const targetColor = specialColor ?? (isNext ? lunar ? '#ce9dff' : palette.accent : palette.secondary);
 
     ctx.save();
     if (isPast) {
@@ -994,6 +1035,14 @@ export class OrbitSnapRenderer {
     ctx.arc(currentRing.x, currentRing.y, currentRing.radius, startA, endA);
     ctx.stroke();
 
+    if(engine.exploring&&engine.flightStop===4&&!calm()){
+      ctx.save();ctx.shadowBlur=0;ctx.fillStyle='#ffdfa8';ctx.globalAlpha=.72;
+      for(let j=0;j<12;j++){
+        const a=startA+(endA-startA)*((j/12+engine.elapsed*.24)%1);
+        ctx.beginPath();ctx.arc(currentRing.x+(currentRing.radius+11)*Math.cos(a),currentRing.y+(currentRing.radius+11)*Math.sin(a),1,0,Math.PI*2);ctx.fill();
+      }
+      ctx.restore();
+    }
     // 3. Glowing sweet-spot node on the current ring
     ctx.fillStyle = aim.aligned ? '#ffffff' : AIM_GREEN_COLOR;
     ctx.globalAlpha = aim.aligned ? 1 : 0.85;
@@ -1142,6 +1191,32 @@ export class OrbitSnapRenderer {
       engine.feverActive
     );
 
+    if (effectiveTrailId==='lunar' && orb.alive && orb.mode==='orbit') {
+      const ring=engine.getCurrentRing();
+      ctx.save();
+      ctx.translate(ring.x,ring.y);
+      ctx.rotate(orb.angle);
+      ctx.scale(1,-ring.direction);
+      ctx.globalCompositeOperation='lighter';
+      for(let j=1;j<=24;j++){
+        const d=j/24,angle=d*1.04;
+        ctx.globalAlpha=(1-d)*.85;
+        for(const k of [-1,1]){
+          const rad=ring.radius+k*(3+Math.sin(d*4)*3);
+          ctx.strokeStyle=k===1?'#8aa5ff':'#bcf9ff';
+          ctx.lineWidth=2.8-1.6*d;
+          ctx.beginPath();ctx.arc(0,0,rad,angle-.045,angle);ctx.stroke();
+        }
+        if(j%5===0){
+          const rad=ring.radius+(j%2?1:-1)*10;
+          const x=rad*Math.cos(angle),y=rad*Math.sin(angle);
+          const z=2.5+Math.sin(engine.elapsed*6+j);
+          ctx.fillStyle='#e7ffff';ctx.beginPath();ctx.moveTo(x,y-z*1.7);
+          ctx.lineTo(x+z*.65,y);ctx.lineTo(x,y+z*1.7);ctx.lineTo(x-z*.65,y);ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
     if (orb.trail.length > 1) {
       drawStyledOrbTrail(
         ctx,
@@ -1157,6 +1232,35 @@ export class OrbitSnapRenderer {
     }
 
     if (!orb.alive) return;
+
+    if(engine.exploring && (engine.novaCharge>=2||engine.novaLeft)){
+      const hot=engine.novaLeft>0;
+      const power=hot?1:engine.novaCharge/6;
+      ctx.save();
+      ctx.globalCompositeOperation='lighter';
+      const trail=orb.trail;
+      for(let j=Math.max(1,trail.length-16);j<trail.length;j++){
+        const d=1-(trail.length-j)/17;
+        ctx.globalAlpha=d*power*.78;
+        ctx.strokeStyle=j%3?'#ff892e':'#ffe995';
+        ctx.lineWidth=orb.radius*d*power;
+        ctx.beginPath();ctx.moveTo(trail[j-1].x,trail[j-1].y);ctx.lineTo(trail[j].x,trail[j].y);ctx.stroke();
+      }
+      ctx.translate(orb.x,orb.y);
+      ctx.globalAlpha=power;
+      const r=orb.radius;
+      const g=ctx.createRadialGradient(0,0,r*.3,0,0,r*3.6);
+      g.addColorStop(0,'#fff7b2');g.addColorStop(.33,'#ff9420bb');g.addColorStop(1,'#ff732000');
+      ctx.fillStyle=g;ctx.fillRect(-4*r,-4*r,8*r,8*r);
+      if(hot||engine.novaCharge>=3){
+        ctx.rotate(calm()?0:engine.elapsed*1.6);ctx.fillStyle=hot?'#ffcc6d':'#ffc455aa';
+        for(let j=0;j<12;j++){
+          ctx.rotate(Math.PI/6);ctx.beginPath();ctx.moveTo(r*.7,-r*.23);
+          ctx.lineTo(r*(hot?(j%3===0?2.45:1.55):1.32),0);ctx.lineTo(r*.7,r*.23);ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
 
     // Tangent launch sightline when orbiting
     if (orb.mode === 'orbit') {
@@ -1234,6 +1338,12 @@ export class OrbitSnapRenderer {
     // Visual-only level-unlocked cosmetic orb aura (zero gameplay/hitbox effect)
     this.drawCosmeticAura(ctx, engine, orb.x, orb.y, orb.radius);
 
+    if(engine.exploring&&engine.novaLeft){
+      const g=ctx.createRadialGradient(orb.x,orb.y,0,orb.x,orb.y,orb.radius);
+      g.addColorStop(0,'white');g.addColorStop(.65,'#fff8cb');g.addColorStop(1,'#ff991c');
+      ctx.save();ctx.fillStyle=g;ctx.beginPath();ctx.arc(orb.x,orb.y,orb.radius,0,Math.PI*2);ctx.fill();ctx.restore();
+      return;
+    }
     // Distinct animated orb body (compact around radius; never obscures aim arc/sightline)
     drawStyledOrbBody(
       ctx,

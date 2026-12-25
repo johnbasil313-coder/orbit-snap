@@ -596,7 +596,7 @@ describe('Alpha 1.9.3 — True Same-Course Geometry (Endless & Daily & Challenge
       gapText: '3 PTS SHORT OF Basil',
     });
 
-    // Verify public/.well-known/assetlinks.json contains ONLY the verified test app ID and test debug cert
+    // Verify public/.well-known/assetlinks.json contains exactly the alpha and Fenvano test associations
     const assetLinksPath = path.resolve(
       process.cwd(),
       'public',
@@ -612,7 +612,12 @@ describe('Alpha 1.9.3 — True Same-Course Geometry (Endless & Daily & Challenge
         sha256_cert_fingerprints: string[];
       };
     }>;
-    expect(parsed).toHaveLength(1);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[1]).toEqual({
+      relation:['delegate_permission/common.handle_all_urls'],
+      target:{namespace:'android_app',package_name:'com.fenvano.orbitsnap',
+        sha256_cert_fingerprints:['2A:81:AC:CE:D0:EE:F1:31:24:8D:D7:55:41:1D:C9:10:BA:C0:EB:97:B1:AC:CE:92:23:60:7A:FE:82:FE:01:2A']}
+    });
     expect(parsed[0].relation).toContain('delegate_permission/common.handle_all_urls');
     expect(parsed[0].target.namespace).toBe('android_app');
     expect(parsed[0].target.package_name).toBe('com.orbitsnap.game.alpha15test');

@@ -132,6 +132,7 @@ export class GameFrameDriver {
 
   /** Resume single RAF loop when app returns to foreground with timestamp rebased. */
   public onForeground(): void {
+    if (!this.backgroundSuspended) return;
     this.backgroundSuspended = false;
     this.lastTimestampMs = null;
     if (!this.isSuspended() && this.tickCallbacks && this.rafId === null) {

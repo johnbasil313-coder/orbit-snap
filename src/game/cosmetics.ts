@@ -137,9 +137,9 @@ export const NEW_COSMETIC_ORBS: readonly OrbSkinDef[] = [
     id: 'thunder_god',
     name: 'THUNDER GOD',
     perkTitle: 'AD PREMIUM',
-    perkDesc: 'Crackling cobalt-gold lightning orb (3-run trial via 1 sim ad)',
-    abilityBullets: ['Visual cosmetic orb (neutral physics)', '3 simulated rewarded ads to keep forever'],
-    unlockHint: '3 simulated rewarded ads (1 ad = 3-run trial + progress)',
+    perkDesc: 'Crackling cobalt-gold lightning orb (3-run trial via 1 rewarded ad)',
+    abilityBullets: ['Visual cosmetic orb (neutral physics)', '3 rewarded ads to keep forever'],
+    unlockHint: '3 rewarded ads (1 ad = 3-run trial + progress)',
     unlockKind: 'ads',
     adCost: 3,
     coreColor: '#4cc9f0',
@@ -157,9 +157,9 @@ export const NEW_COSMETIC_ORBS: readonly OrbSkinDef[] = [
     id: 'galaxy',
     name: 'GALAXY',
     perkTitle: 'AD PREMIUM',
-    perkDesc: 'Swirling cosmic spiral nebula core (3-run trial via 1 sim ad)',
-    abilityBullets: ['Visual cosmetic orb (neutral physics)', '5 simulated rewarded ads to keep forever'],
-    unlockHint: '5 simulated rewarded ads (1 ad = 3-run trial + progress)',
+    perkDesc: 'Swirling cosmic spiral nebula core (3-run trial via 1 rewarded ad)',
+    abilityBullets: ['Visual cosmetic orb (neutral physics)', '5 rewarded ads to keep forever'],
+    unlockHint: '5 rewarded ads (1 ad = 3-run trial + progress)',
     unlockKind: 'ads',
     adCost: 5,
     coreColor: '#c77dff',
@@ -276,7 +276,7 @@ export const NEW_SHOP_TRAILS: readonly ShopTrailDef[] = [
   {
     id: 'phantom',
     name: 'PHANTOM',
-    desc: 'Ethereal spectral afterimage rings (2 sim ads)',
+    desc: 'Ethereal spectral afterimage rings (2 rewarded ads)',
     cost: 0,
     accent: '#72efdd',
     unlockKind: 'ads',
@@ -285,7 +285,7 @@ export const NEW_SHOP_TRAILS: readonly ShopTrailDef[] = [
   {
     id: 'dragon_breath',
     name: 'DRAGON BREATH',
-    desc: 'Twin crimson-jade spiraling flame wake (3 sim ads)',
+    desc: 'Twin crimson-jade spiraling flame wake (3 rewarded ads)',
     cost: 0,
     accent: '#ff3864',
     unlockKind: 'ads',
@@ -294,7 +294,7 @@ export const NEW_SHOP_TRAILS: readonly ShopTrailDef[] = [
   {
     id: 'supernova',
     name: 'SUPERNOVA',
-    desc: 'Radiant magenta-gold starburst shockwaves (5 sim ads)',
+    desc: 'Radiant magenta-gold starburst shockwaves (5 rewarded ads)',
     cost: 0,
     accent: '#ffe156',
     unlockKind: 'ads',
@@ -326,6 +326,7 @@ export const ALL_TRAILS: readonly ShopTrailDef[] = [
     ...t,
     unlockKind: (t.cost === 0 ? 'free' : 'shards') as 'free' | 'shards',
   })),
+  {id:'lunar', name:'LUNAR TRAIL', desc:'Twin ribbons of silver stardust • Reach the Moon',accent:'#baeaff', cost:0, unlockKind:'milestone'},
   ...NEW_SHOP_TRAILS,
 ];
 
@@ -441,6 +442,7 @@ export function isOrbPermanentlyUnlocked(id: OrbSkinId, stats: PersistentStats):
 }
 
 export function isTrailPermanentlyUnlocked(id: TrailStyleId, stats: PersistentStats): boolean {
+  if (id === 'lunar') return stats.expeditionJumps >= 10;
   if (stats.ownedTrails.includes(id)) return true;
   const def = getAnyTrailDef(id);
   if (def.unlockKind === 'free') return true;
@@ -455,6 +457,7 @@ export function isTrailPermanentlyUnlocked(id: TrailStyleId, stats: PersistentSt
 
 export function getTrailProgressText(id: TrailStyleId, stats: PersistentStats): string {
   if (isTrailPermanentlyUnlocked(id, stats)) return 'Owned';
+  if (id === 'lunar') return stats.expeditionJumps + '/10 jumps';
   const def = getAnyTrailDef(id);
   if (def.unlockKind === 'ads' && def.adCost) {
     return `${stats.adUnlockProgress[id] ?? 0}/${def.adCost} ads`;

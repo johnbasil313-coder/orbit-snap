@@ -14,7 +14,7 @@ function createSeededPlayingEngine(): OrbitSnapEngine {
   return engine;
 }
 
-describe('Beta 2.2.1 — Post-Ad Lifecycle & Bounded-Substep Frame Driver', () => {
+describe('Beta 2.2.4 — Post-Ad Lifecycle & Bounded-Substep Frame Driver', () => {
   it('matches normal 60fps orbital motion under alternating slow frames (16ms / 96ms) without half-speed slow-mo', () => {
     const normalEngine = createSeededPlayingEngine();
     const alternatingEngine = createSeededPlayingEngine();
@@ -251,8 +251,8 @@ describe('Beta 2.2.1 — Post-Ad Lifecycle & Bounded-Substep Frame Driver', () =
     expect(webSteps).toBe(1);
     expect(webRes.stepsRun).toBe(1);
 
-    // 5) Version label reports Beta 2.2.1 ONLY on native adsBeta; main.ts uses public reviveCountdown + focus/pageshow recovery
-    expect(formatAppVersionLabel('Alpha 1.9.7', true)).toBe('Orbit Snap • Beta 2.2.1 • Google TEST Ads');
+    // 5) Version label reports Beta 2.2.4 ONLY on native adsBeta; main.ts uses public reviveCountdown + focus/pageshow recovery
+    expect(formatAppVersionLabel('Alpha 1.9.7', true)).toBe('Orbit Snap • Beta 2.2.4 • Google TEST Ads');
     expect(formatAppVersionLabel('Alpha 1.9.7', false)).toBe('Orbit Snap • Alpha 1.9.7');
     const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
     expect(mainSrc).toContain("window.addEventListener('focus'");

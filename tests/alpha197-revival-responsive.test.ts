@@ -332,13 +332,13 @@ describe('Orbit Snap Alpha 1.9.7 — Voluntary Revival Dialog & Responsive Layou
     expect(engine.reviveRun('ad').ok).toBe(false);
   });
 
-  it('keeps version 1.9.7 aligned, removes Classic Best revival copy, and defines tablet/phone responsive dialog rules', () => {
+  it('identifies the integrated app, removes Classic Best revival copy, and defines tablet/phone responsive dialog rules', () => {
     expect(APP_VERSION_LABEL).toBe('Alpha 1.9.7');
     const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
     const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
     const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css'), 'utf8');
 
-    expect(html).toContain('Alpha 1.9.7');
+    expect(html).toContain('2.3.1 · Build 36');
     expect(html).toContain('id="sc-separation-note"');
     expect(html).toContain('id="sc-afford-status"');
     expect(html).toContain('sc-free-row');
@@ -358,3 +358,4 @@ describe('Orbit Snap Alpha 1.9.7 — Voluntary Revival Dialog & Responsive Layou
     expect(css).toContain('max-height: calc(100dvh - 24px)');
   });
 });
+

@@ -1,11 +1,14 @@
+import {bindCalm,calm} from './game/sky';
+import {arrival,postcard,saveTrace} from './game/worlds';
+import {paintRoute, voyage,route,destinationFor} from './game/voyage';
+import {createAdPrivacy} from './game/adPrivacy';
 import { rankingClient } from './game/rankingClient';
 import './styles.css';
 import { SimulatedRewardedAdController, type SimulatedAdPlacement } from './game/ads';
 import {
   NativeRewardedFlow,
-  describeNativeAdFailure,
-  formatAdCopyForBeta,
-  formatAppVersionLabel,
+  describeNativeAdFailure as betaFailure,
+  formatAdCopyForBeta as betaCopy,
   getNativeAdsPlugin,
   isNativeAdMobBetaBuild,
 } from './game/nativeAds';
@@ -16,6 +19,7 @@ import {
   decodeChallengeToken,
   encodeChallengeToken,
   extractChallengeTokenFromUrl,
+  manualChallengeToken,
   formatChallengeInvitation,
   formatChallengeResultGap,
   getChallengeTargetRound,
@@ -69,7 +73,7 @@ import {
   ACHIEVEMENTS,
   COSMETIC_AURAS,
   getLevelProgress,
-  getNextUnlockInfo,
+
   isAuraUnlocked,
 } from './game/progression';
 import { OrbitSnapRenderer } from './game/renderer';
@@ -86,7 +90,6 @@ import {
   getStarAtlasProgress,
 } from './game/starAtlas';
 import {
-  APP_VERSION_LABEL,
   runWelcomeGoogleSignIn,
   shouldShowFirstLaunchWelcome,
 } from './game/welcomeFlow';
@@ -218,12 +221,13 @@ const simAdProgressFill = mustGet<HTMLDivElement>('sim-ad-progress-fill');
 const simAdStatus = mustGet<HTMLParagraphElement>('sim-ad-status');
 const simAdClaimBtn = mustGet<HTMLButtonElement>('sim-ad-claim-btn');
 const simAdCancelBtn = mustGet<HTMLButtonElement>('sim-ad-cancel-btn');
-const simAdFailBtn = mustGet<HTMLButtonElement>('sim-ad-fail-btn');
 
 const challengeOverlay = mustGet<HTMLElement>('challenge-overlay');
 const challengeCloseBtn = mustGet<HTMLButtonElement>('challenge-close-btn');
 const challengeModalToast = mustGet<HTMLParagraphElement>('challenge-modal-toast');
 const challengeLinkInput = mustGet<HTMLInputElement>('challenge-link-input');
+const challengeHelp = mustGet<HTMLElement>('challenge-help');
+const challengeHelpDefault = challengeHelp.textContent;
 const challengeLoadBtn = mustGet<HTMLButtonElement>('challenge-load-btn');
 
 const analyticsOverlay = mustGet<HTMLElement>('analytics-overlay');
@@ -391,17 +395,75 @@ const cloudAdapter = new FirebaseConfigGatedAdapter();
 const ranked = rankingClient(()=>cloudAdapter.getCurrentUser(), message=>{
   showGlobalToast(message);
   if(activeModal==='records' && activeRecordsScope==='global') void refreshGlobalLeaderboard();
-});
+}, false);
 const engine = new OrbitSnapEngine({ requireExplicitPlayStart: true, observer:ranked.observer });
-const qaToolsEnabled = (() => {
-  const params = new URLSearchParams(window.location.search);
-  return params.get('qa') === '1' || params.get('analytics') === '1';
-})();
+const qaToolsEnabled=false;
+try{engine.expedition=engine.mode==='endless'&&localStorage.getItem('orbit_snap_expedition_mode')!=='classic'}
+catch{engine.expedition=engine.mode==='endless'}
+engine.selectStop(null);
 if (!qaToolsEnabled) {
   analyticsBtn.classList.add('hidden');
   analyticsResetBtn.classList.add('hidden');
 }
 const renderer = new OrbitSnapRenderer(canvas);
+bindCalm(mustGet<HTMLButtonElement>('calm-setting'));
+let inTransit=false;
+let seen=0;
+try {
+  const saved=Number(localStorage.getItem('orbit_snap_expedition_arrivals'));
+  seen=Number.isInteger(saved)&&saved>0&&saved<route.length?saved:localStorage.getItem('orbit_snap_expedition_moon_seen')==='yes'?1:0;
+}catch{ /* private session */ }
+function launchArrival(index:number){
+  if(inTransit||index<=seen||index>voyage(engine.stats.expeditionJumps).index)return;
+  inTransit=true;
+  arrival(index,()=>{
+    seen=index;
+    try{localStorage.setItem('orbit_snap_expedition_arrivals',String(seen))}catch{}
+    inTransit=false;
+    armTitlePlayGuard(350);
+    renderHomeProgressSummary();
+
+  });
+}
+const tabs=document.querySelectorAll<HTMLButtonElement>('.flight-mode button');
+tabs.forEach(tab=>{
+  tab.onpointerdown=e=>e.stopPropagation();
+  tab.onclick=e=>{
+    e.stopPropagation();
+    if(engine.phase==='title'&&!isAnyModalOpen())selectFlight(tab.dataset.mode);
+  };
+});
+function showFlight(){
+  const active=engine.mode!=='endless'?'':engine.expedition?'route':'space';
+  tabs.forEach(tab=>{
+    const value=String(tab.dataset.mode===active);
+    if(tab.getAttribute('aria-pressed')!==value)tab.setAttribute('aria-pressed',value);
+  });
+}
+const mapHost=mustGet<HTMLElement>('expedition-map');
+mapHost.addEventListener('click',event=>{
+  const send=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-card]');
+  if(send){
+    const i=Number(send.dataset.card);
+    if(i>0&&i<=voyage(engine.stats.expeditionJumps).index)void postcard(i).catch(()=>showGlobalToast('Unable to save postcard',true));
+    return;
+  }
+  const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-stop]');
+  if(!button||button.disabled)return;
+  event.stopPropagation();
+  if(engine.phase!=='title'){showGlobalToast('Choose a destination from Home');return}
+  sound.unlock();
+  selectFlight('route',Number(button.dataset.stop));
+});
+function selectFlight(choice?:string,stop:number|null=null){
+  if(!engine.selectStop(stop))return;
+  engine.expedition=choice==='route';
+  try{localStorage.setItem('orbit_snap_expedition_mode',engine.expedition?'expedition':'classic')}catch{}
+  setActiveModal('none');
+  engine.setMode('endless');
+  syncUI(engine.getSnapshot());
+  renderHomeProgressSummary();
+}
 const perfMonitor = new PerformanceMonitor();
 const haptics = new HapticsManager();
 const analytics = new GameplayAnalytics();
@@ -410,18 +472,42 @@ const snapReplayPlayer = new SnapReplayPlayer();
 const simAds = new SimulatedRewardedAdController();
 /**
  * Beta 2.0: true ONLY in the explicit native `adsBeta` debug build (Google TEST ads, Google sample IDs).
- * Web/guest and all other builds stay on the simulated flow; the beta build has NO mock fallback.
+ * Web/guest and all other builds have no ad flow; the beta build has NO mock fallback.
  */
-const nativeAdsBeta = isNativeAdMobBetaBuild();
+const nativeAdsBeta = import.meta.env.MODE !== 'expedition' && isNativeAdMobBetaBuild();
+const captureGuest = !isNativeApp() && !nativeAdsBeta;
+if (captureGuest) document.documentElement.classList.add('capture-guest');
+
+const adPrivacy = nativeAdsBeta ? createAdPrivacy(
+  action=>getNativeAdsPlugin().adPrivacy!({action}),
+  (state,busy)=>{
+    const button = mustGet<HTMLButtonElement>('ad-privacy-button');
+    const text = mustGet<HTMLElement>('ad-privacy-status');
+    mustGet<HTMLElement>('ad-privacy-section').classList.remove('hidden');
+    button.disabled=busy;
+    button.classList.toggle('hidden',!busy && !state.failed && !state.required && !state.needsForm);
+    button.textContent=state.failed && !busy ? 'Retry ad privacy check' : 'Ad privacy options';
+    text.textContent=busy ? 'Checking ad privacy…' : state.failed ? 'Ads are off. You can still play and use shards.'
+      : state.needsForm ? 'Review your choices before watching an ad.'
+      : state.required ? 'You can change your ad choices here.'
+      : 'Ad privacy • No options are currently available.';
+  }) : null;
+if (adPrivacy) {
+  mustGet<HTMLButtonElement>('ad-privacy-button').addEventListener('click',()=>void adPrivacy.settings());
+  void adPrivacy.refresh();
+}
 const nativeAdFlow = nativeAdsBeta ? new NativeRewardedFlow(getNativeAdsPlugin()) : null;
 const frameDriver = new GameFrameDriver({ enableBoundedSubsteps: nativeAdsBeta });
-const AD_TAG = nativeAdsBeta ? 'GOOGLE TEST AD' : 'SIM AD';
-const AD_NOUN = nativeAdsBeta ? 'Google test ad' : 'Simulated ad';
+const adCopy=(s:string)=>s.replace(/(?:Google )?test ads?/gi,m=>m.endsWith('s')?'rewarded ads':'rewarded ad');
+const formatAdCopyForBeta=(...args:Parameters<typeof betaCopy>)=>adCopy(betaCopy(...args));
+const describeNativeAdFailure=(...args:Parameters<typeof betaFailure>)=>adCopy(betaFailure(...args));
+const AD_TAG = nativeAdsBeta ? 'REWARDED AD' : 'AD';
+const AD_NOUN = nativeAdsBeta ? 'rewarded ad' : 'Rewarded ad';
 let nativeAdRetry: (() => void) | null = null;
-settingsVersionLabel.textContent = formatAppVersionLabel(APP_VERSION_LABEL, nativeAdsBeta);
+settingsVersionLabel.textContent = 'Orbit Snap • 2.3.1 · Build 36';
 if (nativeAdsBeta) {
   shopAdDisclaimer.innerHTML =
-    'All ads are <strong>Google TEST Ads</strong> — opt-in, cancellable &amp; zero forced ads.';
+    'Rewarded ads are optional. Complete the ad to earn the reward.';
 }
 
 const globalLeaderboard = new FirestoreGlobalLeaderboardProvider(cloudAdapter.getConfigStatus());
@@ -459,7 +545,7 @@ let tierBannerTimeout: number | null = null;
 let shopToastTimeout: number | null = null;
 let analyticsToastTimeout: number | null = null;
 let challengeToastTimeout: number | null = null;
-let shareToastTimeout: number | null = null;
+
 let globalToastTimeout: number | null = null;
 let progressToastTimeout: number | null = null;
 let settingsToastTimeout: number | null = null;
@@ -490,8 +576,7 @@ let previewTrailColorId: TrailColorId = engine.stats.selectedTrailColor;
 
 let simAdOpen = false;
 let simAdSessionId: string | null = null;
-let simAdTimerInterval: number | null = null;
-let simAdReady = false;
+
 
 let runStartedFromRetry = false;
 let trackedCurrentRun = false;
@@ -670,7 +755,7 @@ function closeHighlightCardModal(): void {
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return calm();
 }
 
 function closeSnapReplayModal(): void {
@@ -709,7 +794,7 @@ function openSnapReplayModal(): void {
 
 function openHighlightCardModal(): void {
   const snap = engine.getSnapshot();
-  const canAttachChallenge =
+  const canAttachChallenge = !engine.exploring &&
     snap.score > 0 && !snap.runAssisted && snap.revivesUsed === 0;
   const safeName = sanitizeChallengerName(engine.stats.guestNickname);
   const token = canAttachChallenge
@@ -725,6 +810,11 @@ function openHighlightCardModal(): void {
     rawNickname: engine.stats.guestNickname,
     challengeToken: token,
   });
+  if(engine.exploring){
+    card.modeBadge='EXPEDITION';
+    card.challengeHeadline=route[engine.flightStop][0];
+    card.shareText='Orbit Snap Expedition · '+card.challengeHeadline+' · '+snap.score+' points';
+  }
   const dataUrl = renderHighlightCardPng(card);
   if (!dataUrl) {
     showShareFeedback('Could not generate highlight card on this device.', 'warn');
@@ -838,10 +928,10 @@ function renderSettingsModal(): void {
 
   settingsNicknameInput.value = engine.stats.guestNickname;
   settingsCountrySelect.value = engine.stats.countryCode;
-  settingsVersionLabel.textContent = formatAppVersionLabel(APP_VERSION_LABEL, nativeAdsBeta);
+  settingsVersionLabel.textContent = 'Orbit Snap • 2.3.1 · Build 36';
 if (nativeAdsBeta) {
   shopAdDisclaimer.innerHTML =
-    'All ads are <strong>Google TEST Ads</strong> — opt-in, cancellable &amp; zero forced ads.';
+    'Rewarded ads are optional. Complete the ad to earn the reward.';
 }
   renderSettingsCloudSection();
 }
@@ -970,12 +1060,7 @@ function renderConflictModal(): void {
 }
 
 function closeSimulatedAdModal(): void {
-  if (simAdTimerInterval !== null) {
-    window.clearInterval(simAdTimerInterval);
-    simAdTimerInterval = null;
-  }
   simAdOpen = false;
-  simAdReady = false;
   simAdSessionId = null;
   nativeAdRetry = null;
   // Native beta: abort any in-flight load (no-op once settled) so a late result can never grant,
@@ -983,7 +1068,6 @@ function closeSimulatedAdModal(): void {
   nativeAdFlow?.cancel();
   frameDriver.resumeAfterAd();
   simAdClaimBtn.classList.remove('hidden');
-  simAdFailBtn.classList.remove('hidden');
   simAdOverlay.classList.add('hidden');
 }
 
@@ -1014,23 +1098,36 @@ function openNativeTestAd(params: {
   const sid = session.sessionId;
 
   simAdOpen = true;
-  simAdReady = false;
   simAdSessionId = sid;
-  simAdBadge.textContent = 'GOOGLE TEST AD • BETA • NO REAL MONEY';
+  simAdBadge.textContent = 'REWARDED AD';
   simAdTitle.textContent = params.title;
-  simAdRewardDesc.textContent = `${params.rewardDesc} Reward is granted only if you watch the full Google test ad.`;
+  simAdRewardDesc.textContent = `${params.rewardDesc} Reward is granted only if you watch the full rewarded ad.`;
   simAdProgressFill.style.width = '15%';
   simAdClaimBtn.classList.add('hidden');
-  simAdFailBtn.classList.add('hidden');
-  simAdStatus.textContent = 'Loading Google test ad… (cancel any time, nothing is charged)';
+  simAdStatus.textContent = 'Loading rewarded ad… (cancel any time, nothing is charged)';
   simAdOverlay.classList.remove('hidden');
 
-  const launch = (): void => {
+  const launch = async (): Promise<void> => {
     simAdClaimBtn.classList.add('hidden');
     simAdProgressFill.style.width = '15%';
     simAdCancelBtn.textContent = 'CANCEL (0 REWARD)';
-    simAdStatus.textContent = 'Loading Google test ad… (cancel any time, nothing is charged)';
+    simAdStatus.textContent = 'Loading rewarded ad… (cancel any time, nothing is charged)';
     nativeAdRetry = null;
+    simAdStatus.textContent = 'Checking ad privacy…';
+    const current = () => simAdOpen && simAdSessionId === sid;
+    const ready = await adPrivacy?.beforeAd(current);
+    if (!current()) return;
+    if (!ready) {
+      simAdProgressFill.style.width = '0%';
+      simAdStatus.textContent = 'Ads are unavailable. You can close this and keep playing. Nothing was charged.';
+      simAdCancelBtn.textContent = 'CLOSE';
+      simAdClaimBtn.textContent = 'RETRY';
+      simAdClaimBtn.disabled = false;
+      simAdClaimBtn.classList.remove('hidden');
+      nativeAdRetry = launch;
+      return;
+    }
+    simAdStatus.textContent = 'Loading rewarded ad…';
     const started = nativeAdFlow.start({
       placement: params.placement,
       onState: (state) => {
@@ -1039,13 +1136,13 @@ function openNativeTestAd(params: {
           simAdStatus.textContent = 'Starting Google Mobile Ads (test mode)…';
           simAdProgressFill.style.width = '30%';
         } else if (state === 'loading') {
-          simAdStatus.textContent = 'Requesting Google test ad…';
+          simAdStatus.textContent = 'Requesting rewarded ad…';
           simAdProgressFill.style.width = '50%';
         } else if (state === 'loaded') {
-          simAdStatus.textContent = 'Google test ad ready…';
+          simAdStatus.textContent = 'Rewarded ad ready…';
           simAdProgressFill.style.width = '80%';
         } else if (state === 'shown') {
-          simAdStatus.textContent = 'Google test ad playing…';
+          simAdStatus.textContent = 'Rewarded ad playing…';
           simAdProgressFill.style.width = '100%';
           // Suspend unnecessary WebView RAF/rendering & audio under the fullscreen Google AdActivity.
           frameDriver.suspendForAd();
@@ -1068,10 +1165,10 @@ function openNativeTestAd(params: {
         }
         if (result.outcome === 'failed' || result.outcome === 'timeout') {
           // Stay on the dialog with a FREE retry; nothing was charged or granted.
-          if (result.message) console.warn('[Beta2.0 test ad]', result.failureKind, result.message);
+          if (result.message) console.warn('[Beta2.0 ad]', result.failureKind, result.message);
           simAdProgressFill.style.width = '0%';
           simAdStatus.textContent = `${describeNativeAdFailure(result.failureKind)} Nothing was charged.`;
-          simAdClaimBtn.textContent = 'RETRY TEST AD (FREE)';
+          simAdClaimBtn.textContent = 'RETRY AD (FREE)';
           simAdClaimBtn.disabled = false;
           simAdClaimBtn.classList.remove('hidden');
           simAdCancelBtn.textContent = 'CLOSE (NO CHARGE)';
@@ -1100,55 +1197,11 @@ function openSimulatedAd(params: {
   onReward: () => void;
   onAbort?: (reason: 'cancelled' | 'failed') => void;
 }): void {
-  if (simAdOpen) return;
+  if (captureGuest || simAdOpen) return;
   if (nativeAdsBeta) {
     openNativeTestAd(params);
     return;
   }
-  const session = simAds.start({
-    placement: params.placement,
-    rewardLabel: params.rewardDesc,
-    onReward: params.onReward,
-    onSettled: (outcome) => {
-      if (outcome === 'cancelled' || outcome === 'failed') {
-        params.onAbort?.(outcome);
-      }
-    },
-  });
-  if (!session) return;
-
-  simAdOpen = true;
-  simAdReady = false;
-  simAdSessionId = session.sessionId;
-  simAdTitle.textContent = params.title;
-  simAdRewardDesc.textContent = params.rewardDesc;
-  simAdProgressFill.style.width = '0%';
-  simAdClaimBtn.disabled = true;
-  simAdClaimBtn.textContent = 'WAIT FOR REWARD...';
-  simAdStatus.textContent = 'Simulating local QA ad... 1.2s';
-  simAdOverlay.classList.remove('hidden');
-
-  const durationMs = 1200;
-  const startedAt = performance.now();
-  if (simAdTimerInterval !== null) window.clearInterval(simAdTimerInterval);
-  simAdTimerInterval = window.setInterval(() => {
-    const elapsed = performance.now() - startedAt;
-    const ratio = Math.min(1, elapsed / durationMs);
-    simAdProgressFill.style.width = `${Math.round(ratio * 100)}%`;
-    const remainSec = Math.max(0, (durationMs - elapsed) / 1000);
-    if (ratio >= 1) {
-      if (simAdTimerInterval !== null) {
-        window.clearInterval(simAdTimerInterval);
-        simAdTimerInterval = null;
-      }
-      simAdReady = true;
-      simAdClaimBtn.disabled = false;
-      simAdClaimBtn.textContent = 'COMPLETE & CLAIM REWARD';
-      simAdStatus.textContent = 'Simulated ad complete — tap to claim once!';
-    } else {
-      simAdStatus.textContent = `Simulating local QA ad... ${remainSec.toFixed(1)}s`;
-    }
-  }, 60);
 }
 
 function showGlobalToast(message: string, isWarn = false, isMuted = false): void {
@@ -1161,13 +1214,6 @@ function showGlobalToast(message: string, isWarn = false, isMuted = false): void
 }
 
 function showShareFeedback(message: string, style: 'ok' | 'muted' | 'warn'): void {
-  shareToast.textContent = message;
-  shareToast.classList.remove('hidden', 'warn', 'muted');
-  if (style === 'warn') shareToast.classList.add('warn');
-  else if (style === 'muted') shareToast.classList.add('muted');
-  if (shareToastTimeout !== null) window.clearTimeout(shareToastTimeout);
-  shareToastTimeout = window.setTimeout(() => shareToast.classList.add('hidden'), 2600);
-  // Mirror to fixed top global toast so feedback is ALWAYS visible without scrolling on short phones
   showGlobalToast(message, style === 'warn', style === 'muted');
 }
 
@@ -1225,6 +1271,10 @@ function setActiveModal(modal: ActiveModal): void {
   if (modal === 'analytics' && !qaToolsEnabled) {
     return;
   }
+  if (activeModal === 'challenge' && modal !== 'challenge') {
+    challengeLinkInput.blur();
+    challengeLinkInput.value = '';
+  }
   const wasOpen = activeModal !== 'none';
   activeModal = modal;
   if (wasOpen && modal === 'none' && engine.phase === 'title') {
@@ -1247,6 +1297,7 @@ function setActiveModal(modal: ActiveModal): void {
     renderRecordsModal();
   } else if (modal === 'challenge') {
     challengeModalToast.classList.add('hidden');
+    challengeHelp.textContent = challengeHelpDefault;
     challengeLinkInput.value = '';
   } else if (modal === 'analytics') {
     analyticsToast.classList.add('hidden');
@@ -1280,6 +1331,8 @@ function hideAtlasCelebration(): void {
 
 function setProgressTab(tab: 'missions' | 'atlas' | 'rewards' | 'badges' | 'cloud'): void {
   activeProgressTab = tab;
+  const scroll = progressPanelAtlas.parentElement;
+  if (scroll) scroll.scrollTop = 0;
   progressTabMissions.classList.toggle('active', tab === 'missions');
   progressTabMissions.setAttribute('aria-selected', String(tab === 'missions'));
   progressTabAtlas.classList.toggle('active', tab === 'atlas');
@@ -1302,6 +1355,7 @@ function setProgressTab(tab: 'missions' | 'atlas' | 'rewards' | 'badges' | 'clou
 }
 
 function renderStarAtlasSection(): void {
+  paintRoute(mustGet<HTMLElement>('expedition-map'), engine.stats.expeditionJumps, destinationFor(engine.stats.expeditionJumps,engine.replayStop));showFlight();
   const atlas = getStarAtlasProgress(engine.stats.totalPerfects);
   atlasCountPill.textContent = `${atlas.completedCount} / ${atlas.totalCount} LIT`;
 
@@ -1379,7 +1433,7 @@ function applyProfileFrameVisual(): void {
 
 function renderHomeProgressSummary(): void {
   const lvl = getLevelProgress(engine.stats.xp);
-  const nextUnlock = getNextUnlockInfo(engine.stats);
+  const journey = voyage(engine.stats.expeditionJumps);
   const doneMissions = engine.stats.dailyMissions.missions.filter((m) => m.claimed).length;
   const totalMissions = engine.stats.dailyMissions.missions.length;
   const cloudState = cloudManager.getState();
@@ -1397,7 +1451,10 @@ function renderHomeProgressSummary(): void {
   homeAccountState.textContent = signedIn ? (cloudState.lastSyncedAt ? 'SYNCED' : 'GOOGLE') : 'GUEST';
   homeAccountState.classList.toggle('signed-in', signedIn);
 
-  homeNextUnlock.textContent = `NEXT: ${nextUnlock.label} • ${doneMissions}/${totalMissions} ▸`;
+  homeNextUnlock.textContent = engine.exploring
+    ? (engine.replayStop===null?journey.current[0]+' · '+journey.hint:'Replay · '+route[engine.replayStop][0])+' ›'
+    : 'Atlas · '+journey.hint+' ›';
+  homeNextUnlock.title = `${doneMissions}/${totalMissions} missions claimed`;
   homeXpFill.style.width = `${Math.round(lvl.ratio * 100)}%`;
   applyProfileFrameVisual();
 }
@@ -1604,7 +1661,7 @@ function renderShopModal(): void {
     : 'CLAIMED (0/1)';
   shopDailyBonusBtn.classList.toggle('equipped', !canDailyBonus);
   shopDailyBonusSub.textContent = canDailyBonus
-    ? `+${DAILY_AD_BONUS_SHARDS} ◆ once/day via optional ${nativeAdsBeta ? 'Google test ad' : 'Simulated Ad'} (1/1 left)`
+    ? `+${DAILY_AD_BONUS_SHARDS} ◆ once/day via optional rewarded ad (1/1 left)`
     : 'Daily bonus claimed — resets tomorrow (0/1 left)';
 
   const effectiveOrbId = getEffectiveOrbId(engine.stats);
@@ -1613,6 +1670,7 @@ function renderShopModal(): void {
   // 1. All 13 Orbs (4 existing milestone perk orbs + 9 new shard/ad/Classic milestone orbs)
   shopOrbsList.innerHTML = '';
   for (const skin of ALL_ORBS) {
+    if (captureGuest && skin.unlockKind === 'ads') continue;
     const unlocked = isOrbPermanentlyUnlocked(skin.id, engine.stats);
     const equipped = effectiveOrbId === skin.id;
     const activeTrial =
@@ -1709,10 +1767,8 @@ function renderShopModal(): void {
         adBtn.className = `shop-action-btn ad-btn${activeTrial ? ' trial-active' : ''}`;
         adBtn.textContent =
           progress === 0
-            ? nativeAdsBeta
-              ? 'TRY 3R (1 TEST AD)'
-              : 'TRY 3R (1 AD)'
-            : `${nativeAdsBeta ? 'TEST AD' : 'SIM AD'} (${progress}/${skin.adCost})`;
+            ? 'TRY 3R (1 AD)'
+            : `AD (${progress}/${skin.adCost})`;
         adBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           sound.unlock();
@@ -1810,6 +1866,7 @@ function renderShopModal(): void {
   // 2. All 15 Cosmetic Orb Trails
   shopTrailsList.innerHTML = '';
   for (const trail of ALL_TRAILS) {
+    if (captureGuest && trail.unlockKind === 'ads') continue;
     const owned = isTrailPermanentlyUnlocked(trail.id, engine.stats);
     const equipped = effectiveTrailId === trail.id;
     const activeTrial =
@@ -1871,10 +1928,8 @@ function renderShopModal(): void {
       btn.className = `shop-action-btn ad-btn${activeTrial ? ' trial-active' : ''}`;
       btn.textContent =
         progress === 0
-          ? nativeAdsBeta
-            ? 'TRY 3R (1 TEST AD)'
-            : 'TRY 3R (1 AD)'
-          : `${nativeAdsBeta ? 'TEST AD' : 'AD'} (${progress}/${trail.adCost})`;
+          ? 'TRY 3R (1 AD)'
+          : `AD (${progress}/${trail.adCost})`;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         sound.unlock();
@@ -1912,7 +1967,7 @@ function renderShopModal(): void {
         e.stopPropagation();
         previewTrailId = trail.id;
         updateShopPreviewHeader();
-        showShopToast(`Reach Round ${trail.roundMilestone ?? 10} to unlock ${trail.name}`, true);
+        showShopToast(trail.id==='lunar'?'Land 10 jumps to unlock Lunar Trail':`Reach Round ${trail.roundMilestone ?? 10} to unlock ${trail.name}`, true);
       });
     } else {
       const canAfford = engine.stats.shards >= trail.cost;
@@ -2610,8 +2665,11 @@ function syncUI(snap: GameSnapshot): void {
       ? snap.challenge.targetScore
       : snap.mode === 'daily'
         ? snap.dailyBestScore
-        : snap.bestScore;
+        : engine.exploring ? engine.stats.expeditionBest : snap.bestScore;
   hudBest.textContent = String(activeBest);
+  hudBestPill.title = snap.mode === 'challenge' ? 'Rival target' :
+    snap.mode === 'daily' ? 'Daily best on this device' : engine.exploring?'Expedition best on this device':'Classic best on this device';
+  hudBestPill.setAttribute('aria-label', hudBestPill.title + ' ' + activeBest + '. View records');
   if (snap.mode === 'challenge' && snap.challenge) {
     hudBestMode.textContent = 'RIVAL';
     hudBestMode.classList.remove('hidden');
@@ -2619,7 +2677,8 @@ function syncUI(snap: GameSnapshot): void {
     hudBestMode.textContent = 'DAILY';
     hudBestMode.classList.remove('hidden');
   } else {
-    hudBestMode.classList.add('hidden');
+    hudBestMode.textContent = engine.exploring?'BEST':'LOCAL';
+    hudBestMode.classList.remove('hidden');
   }
 
   if (snap.shards !== lastDisplayedShards) {
@@ -2707,7 +2766,7 @@ function syncUI(snap: GameSnapshot): void {
   // First-game free recovery indicator (Endless only)
   recoveryBadge.classList.toggle(
     'hidden',
-    !(snap.phase === 'playing' && snap.freeRecoveryAvailable && !snap.paused)
+    !(snap.phase === 'playing' && snap.freeRecoveryAvailable && engine.runElapsed < 2 && !snap.paused)
   );
 
   // Round pill
@@ -2721,7 +2780,13 @@ function syncUI(snap: GameSnapshot): void {
   }
 
   // Streak / Fever / Shield pill
-  if (snap.phase === 'playing' && (snap.streak >= 2 || snap.feverShield)) {
+  const nova=engine.exploring && snap.phase==='playing' && (engine.novaCharge>0||engine.novaLeft>0);
+  hudStreakPill.classList.toggle('nova',nova);
+  if(nova){
+    hudStreakPill.classList.remove('hidden');
+    hudStreakPill.classList.toggle('fever',engine.novaLeft>0);
+    hudStreakText.textContent=(engine.novaLeft?'SUPERNOVA 2× · '+engine.novaLeft:'PERFECT '+engine.novaCharge+'/5')+(snap.feverShield?' 🛡':'');
+  }else if (snap.phase === 'playing' && (snap.streak >= 2 || snap.feverShield)) {
     hudStreakPill.classList.remove('hidden');
     hudStreakPill.classList.toggle('fever', snap.feverActive || snap.feverShield);
     if (snap.feverActive) {
@@ -2752,6 +2817,7 @@ function syncUI(snap: GameSnapshot): void {
     titleChallengeText.textContent = `⚔️ VS ${snap.challenge.challengerName} • BEAT ${snap.challenge.targetScore}`;
     titleChallengeExit.textContent = '✕';
     titleChallengeExit.setAttribute('aria-label', 'Cancel challenge and switch to Endless');
+    if(snap.phase==='title')showFlight();
     playBtn.textContent = 'PLAY CHALLENGE';
     playBtn.classList.remove('daily-mode');
     homeDailyBtn.classList.remove('active');
@@ -2761,9 +2827,10 @@ function syncUI(snap: GameSnapshot): void {
     titleBlock.classList.add('has-mode-banner');
     titleChallengeBanner.classList.remove('hidden');
     titleChallengeBanner.classList.add('daily-mode');
-    titleChallengeText.textContent = `☀ DAILY • ${snap.dailyDate}`;
-    titleChallengeExit.textContent = 'ENDLESS ✕';
+    titleChallengeText.textContent = 'DAILY · '+snap.dailyDate+' · No revives';
+    titleChallengeExit.textContent = 'CLASSIC';
     titleChallengeExit.setAttribute('aria-label', 'Switch back to Endless mode');
+    if(snap.phase==='title')showFlight();
     playBtn.textContent = 'PLAY DAILY';
     playBtn.classList.add('daily-mode');
     homeDailyBtn.classList.add('active');
@@ -2773,7 +2840,8 @@ function syncUI(snap: GameSnapshot): void {
     titleBlock.classList.remove('has-mode-banner');
     titleChallengeBanner.classList.add('hidden');
     titleChallengeBanner.classList.remove('daily-mode');
-    playBtn.textContent = 'PLAY';
+    if(snap.phase==='title')showFlight();
+    playBtn.textContent = engine.expedition?'PLAY EXPEDITION':'PLAY CLASSIC';
     playBtn.classList.remove('daily-mode');
     homeDailyBtn.classList.remove('active');
     homeDailyBtn.setAttribute('aria-pressed', 'false');
@@ -2789,11 +2857,24 @@ function syncUI(snap: GameSnapshot): void {
 
   secondChanceOverlay.classList.toggle('hidden', !showSecondChance);
   gameoverOverlay.classList.toggle('hidden', snap.phase !== 'gameover' || showSecondChance);
+  if(engine.exploring && (snap.phase==='title'||snap.phase==='gameover') && !inTransit){
+    const reached=voyage(engine.stats.expeditionJumps).index;
+    if(reached>seen)queueMicrotask(()=>{
+      if(engine.expedition && !inTransit && reached>seen && engine.phase!=='playing')launchArrival(reached);
+    });
+  }
 
   if (showSecondChance && snap.nextReviveShardCost !== null) {
     const sc = buildRevivalDialogModel(snap, {
-      adTag: nativeAdsBeta ? 'GOOGLE TEST AD' : 'SIMULATED',
+      adTag: nativeAdsBeta ? 'REWARDED AD' : 'AD',
     });
+    if(engine.exploring){
+      sc.calloutText='Expedition · '+route[engine.flightStop][0]+' · '+engine.stats.expeditionJumps+' total landings';
+      sc.calloutTone='neutral';
+      sc.separationNote='Keep your score and continue this Expedition. Only successful landings advance the route.';
+    }else{
+      sc.separationNote='Classic score locked at '+sc.lockedClassicScore+'. Continue from '+snap.score+' on the separate Revived board.';
+    }
     scChancesBadge.textContent = sc.revivalBadgeText;
     scChancesBadge.classList.toggle('final', sc.isFinalRevival);
     scScoreEl.textContent = String(sc.score);
@@ -2808,7 +2889,7 @@ function syncUI(snap: GameSnapshot): void {
     scAffordStatusEl.classList.toggle('affordable', sc.canAffordShards);
     scAffordStatusEl.classList.toggle('unaffordable', !sc.canAffordShards);
     scRemainingEl.textContent = `${sc.revivalNumber} OF ${sc.maxRevives}`;
-    scRemainingSubEl.textContent = `${sc.remainingRevivals} left • 1 ${nativeAdsBeta ? 'test ad' : 'sim ad'} or ${sc.shardCost} ◆`;
+    scRemainingSubEl.textContent = captureGuest ? `${sc.remainingRevivals} left • ${sc.shardCost} ◆` : `${sc.remainingRevivals} left • 1 ad or ${sc.shardCost} ◆`;
     scAdBtn.textContent = sc.adButtonLabel;
     scAdBtn.disabled = secondChanceActionLocked;
     scShardsBtn.textContent = sc.shardsButtonLabel;
@@ -2853,7 +2934,7 @@ function syncUI(snap: GameSnapshot): void {
     }
 
     // Top 3 Rank badge & Classic Saved chip on Game Over (Classic vs Revived strictly separate)
-    if (snap.revivesUsed > 0 && snap.classicRunScore !== null) {
+    if (!engine.exploring && snap.revivesUsed > 0 && snap.classicRunScore !== null) {
       classicSavedTag.textContent = `CLASSIC SAVED: ${snap.classicRunScore}`;
       classicSavedTag.classList.remove('hidden');
     } else {
@@ -2881,7 +2962,7 @@ function syncUI(snap: GameSnapshot): void {
         doubleShardsBtn.textContent = `✓ RUN SHARDS DOUBLED (${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT TODAY)`;
       } else if (snap.canDoubleRunShards && snap.dailyDoubleShardsRemaining > 0) {
         doubleShardsBtn.disabled = false;
-        doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • ${nativeAdsBeta ? 'TEST AD' : 'SIM AD'} • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT)`;
+        doubleShardsBtn.textContent = `×2 RUN SHARDS (+${snap.runShards} ◆ • AD • ${snap.dailyDoubleShardsRemaining}/${snap.dailyDoubleShardsLimit} LEFT)`;
       } else {
         doubleShardsBtn.disabled = true;
         doubleShardsBtn.textContent = `×2 RUN SHARDS • DAILY LIMIT (0/${snap.dailyDoubleShardsLimit} LEFT)`;
@@ -2928,6 +3009,14 @@ function syncUI(snap: GameSnapshot): void {
       }
     }
 
+    if(engine.exploring){
+      challengeBtn.classList.add('hidden');
+      challengeFairnessNote.textContent='Expedition · '+route[engine.flightStop][0]+' · '+engine.stats.expeditionJumps+' total landings';
+      challengeFairnessNote.classList.remove('hidden');
+      newBestTag.textContent='NEW EXPEDITION BEST';
+      newBestTag.classList.toggle('hidden',!snap.isNewBest);
+      finalBestLabel.textContent='BEST';
+    }
     retryBtn.disabled = !snap.canRestart;
 
     // Optional Snap Replay button (strictly user-initiated, never autoplays; hidden on short/zero runs)
@@ -2950,7 +3039,7 @@ function syncUI(snap: GameSnapshot): void {
     }
 
     resultScoreLabel.textContent =
-      snap.mode === 'daily' ? `DAILY ${snap.dailyDate} \u00b7 SCORE` : 'SCORE';
+      engine.exploring?'EXPEDITION · '+route[engine.flightStop][0]:snap.mode === 'daily' ? `DAILY ${snap.dailyDate} \u00b7 SCORE` : 'SCORE';
 
     // Alpha 1.2: Clear Run XP + Next Unlock strip (works even below personal best)
     const lvlInfo = getLevelProgress(snap.xp);
@@ -2964,6 +3053,11 @@ function syncUI(snap: GameSnapshot): void {
     runNextUnlock.textContent = rewards
       ? `${rewards} REWARD${rewards === 1 ? '' : 'S'} ›`
       : `${lvlInfo.xpForNext - lvlInfo.xpIntoLevel} XP TO LVL ${lvlInfo.level + 1} ›`;
+    if (engine.expedition && snap.mode === 'endless' && !rewards) {
+      const v = voyage(engine.stats.expeditionJumps);
+      runNextUnlock.textContent = v.index > voyage(v.count-engine.successfulJumps).index
+        ? v.current[0]+' reached!' : v.hint;
+    }
     runXpFill.style.width = `${Math.round(lvlInfo.ratio * 100)}%`;
 
     // Atlas details live in Pilot Progress. Keep one-time celebrations.
@@ -3017,10 +3111,7 @@ function handleIncomingChallenge(
     /\/challenge\//i.test(trimmed) ||
     /^orbitsnap:\/\/challenge/i.test(trimmed);
 
-  let token = extractChallengeTokenFromUrl(trimmed);
-  if (!token && source === 'manual' && /^[A-Za-z0-9_-]{20,6000}$/.test(trimmed)) {
-    token = trimmed;
-  }
+  const token = source === 'manual' ? manualChallengeToken(trimmed) : extractChallengeTokenFromUrl(trimmed);
   if (!token) {
     if (looksLikeChallengeUrl || source === 'manual') {
       analytics.trackChallengeOpened({ valid: false, source });
@@ -3074,8 +3165,12 @@ function handleIncomingChallenge(
 }
 
 engine.onEvent((event) => {
+  if(engine.exploring && event.type==='stateChange' && engine.phase==='playing' && engine.flightTrace.length){
+    const i=route.findIndex(row=>row[1]===engine.stats.expeditionJumps);
+    if(i>seen)saveTrace(i,engine.flightTrace);
+  }
   if (event.type === 'crash') {
-    void ranked.finish(engine.score, engine.canReviveCurrentRun(),
+    if(!engine.exploring)void ranked.finish(engine.score, engine.canReviveCurrentRun(),
       engine.stats.guestNickname, engine.stats.countryCode);
   }
   sound.handleEvent(event);
@@ -3294,6 +3389,8 @@ homeDailyBtn.addEventListener('click', (e) => {
   sound.unlock();
   // Select Daily mode only (never auto-start); clicking again switches cleanly back to Endless
   const nextMode = engine.mode === 'daily' ? 'endless' : 'daily';
+  engine.expedition=false;engine.selectStop(null);
+  if(nextMode==='endless'){selectFlight('space');return}
   engine.setMode(nextMode);
 });
 
@@ -3316,7 +3413,7 @@ progressOpenBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 progressOpenBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.unlock();
-  activeProgressTab = 'missions';
+  activeProgressTab = 'atlas';
   setActiveModal('progress');
 });
 
@@ -3326,7 +3423,7 @@ runProgressStrip.addEventListener('click', (e) => {
   sound.unlock();
   const prog = engine.lastRunProgression;
   activeProgressTab =
-    runAtlasNewlyCompletedNames.length > 0
+    (engine.mode !== 'challenge' || runAtlasNewlyCompletedNames.length > 0)
       ? 'atlas'
       : prog && prog.newlyUnlockedAuras.length > 0
         ? 'rewards'
@@ -3452,7 +3549,7 @@ titleChallengeExit.addEventListener('click', (e) => {
   if (engine.mode === 'challenge') {
     engine.exitChallenge();
   } else if (engine.mode === 'daily') {
-    engine.setMode('endless');
+    selectFlight('space');
   }
 });
 
@@ -3589,17 +3686,12 @@ simAdOverlay.addEventListener('click', (e) => e.stopPropagation());
 simAdClaimBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   if (nativeAdRetry) {
-    // Native beta failure state: free retry (a brand-new Google test ad request, no charge).
+    // Native beta failure state: free retry (a brand-new rewarded ad request, no charge).
     const retry = nativeAdRetry;
     nativeAdRetry = null;
     retry();
     return;
   }
-  if (nativeAdsBeta) return; // Never claim without Google's earned callback.
-  if (!simAdReady || !simAdSessionId) return;
-  const sid = simAdSessionId;
-  closeSimulatedAdModal();
-  simAds.complete(sid);
 });
 
 simAdCancelBtn.addEventListener('click', (e) => {
@@ -3607,13 +3699,6 @@ simAdCancelBtn.addEventListener('click', (e) => {
   const sid = simAdSessionId;
   closeSimulatedAdModal();
   if (sid) simAds.cancel(sid);
-});
-
-simAdFailBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  const sid = simAdSessionId;
-  closeSimulatedAdModal();
-  if (sid) simAds.fail(sid);
 });
 
 // Second Chance popup controls (no decision timeout, no backdrop retry, tap-through & double-spend guarded)
@@ -3890,12 +3975,20 @@ challengeOverlay.addEventListener('click', (e) => {
   if (e.target === challengeOverlay) setActiveModal('none');
 });
 
+challengeLinkInput.addEventListener('input', () => {
+  challengeHelp.textContent = challengeLinkInput.value.trim()
+    ? 'Tap Load Rival Ghost to preview the race.' : challengeHelpDefault;
+  challengeModalToast.classList.add('hidden');
+});
 challengeLoadBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  const res = handleIncomingChallenge(challengeLinkInput.value, 'manual');
-  if (!res.ok && res.message) {
-    showChallengeModalToast(res.message, true);
+  if (!challengeLinkInput.value.trim()) {
+    challengeHelp.textContent = 'Paste a friend’s challenge first. You can paste the whole message.';
+    challengeLinkInput.focus();
+    return;
   }
+  challengeLinkInput.blur();
+  handleIncomingChallenge(challengeLinkInput.value, 'manual');
 });
 
 // Incoming Ghost Challenge Invitation handlers (explicit RACE GHOST action; preserves paused active runs)
@@ -4039,7 +4132,7 @@ challengeInviteDismissBtn.addEventListener('click', (e) => {
 analyticsBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 analyticsBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  setActiveModal('analytics');
+  if(qaToolsEnabled)setActiveModal('analytics');
 });
 
 analyticsCloseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -4308,7 +4401,7 @@ shareBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
 shareBtn.addEventListener('click', async (e) => {
   e.stopPropagation();
   const snap = engine.getSnapshot();
-  const cardWithUrl = formatShareCard(snap);
+  const cardWithUrl = engine.exploring ? 'Orbit Snap Expedition · '+route[engine.flightStop][0]+' · '+snap.score+' points\n\n'+CANONICAL_PUBLIC_URL : formatShareCard(snap);
   const shareTextOnly = cardWithUrl.endsWith(`\n\n${CANONICAL_PUBLIC_URL}`)
     ? cardWithUrl.slice(0, -(`\n\n${CANONICAL_PUBLIC_URL}`).length)
     : cardWithUrl;
@@ -4333,6 +4426,7 @@ shareBtn.addEventListener('click', async (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (inTransit) return;
   if (e.repeat) return;
   // Don't hijack typing inside the Challenge link input box
   const activeEl = document.activeElement;
@@ -4417,6 +4511,10 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (engine.phase === 'gameover') {
+      if (e.code === 'Space' && activeEl?.tagName !== 'BUTTON') {
+        e.preventDefault();
+        return;
+      }
       // Allow native Enter/Space activation when another gameover button (e.g. HOME, SHARE, TOP 3) is focused
       if (
         (e.code === 'Space' || e.code === 'Enter') &&
@@ -4450,13 +4548,26 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-window.addEventListener('resize', () => renderer.resize());
+// The mobile keyboard can resize the WebView on every animation frame.
+// Keep the canvas stable behind the input, then measure once after it closes.
+let resizePending = 0;
+function queueGameResize() {
+  window.clearTimeout(resizePending);
+  resizePending = window.setTimeout(() => {
+    if (document.activeElement !== challengeLinkInput) renderer.resize();
+  }, 120);
+}
+challengeLinkInput.addEventListener('blur', queueGameResize);
+window.addEventListener('resize', queueGameResize);
 window.addEventListener('orientationchange', () => {
   window.setTimeout(() => renderer.resize(), 100);
 });
 
 // Backgrounding, interruptions, and resume (Web + Capacitor Native Android/iOS)
+let appInBackground = false;
 function handleAppBackground(): void {
+  if (appInBackground) return;
+  appInBackground = true;
   if (engine.phase === 'playing' && !engine.paused) {
     engine.pause();
   }
@@ -4466,6 +4577,8 @@ function handleAppBackground(): void {
 }
 
 function handleAppForeground(): void {
+  if (!appInBackground || document.hidden) return;
+  appInBackground = false;
   void reconnectAccount();
   frameDriver.onForeground();
   analytics.resumeSession();
@@ -4597,12 +4710,8 @@ initNativeBridge({
 
 // Check URL query/path params on startup (?challenge=..., /challenge/..., or ?analytics=1)
 handleIncomingChallenge(window.location.href, 'url');
-if (new URLSearchParams(window.location.search).get('analytics') === '1') {
-  setActiveModal('analytics');
-}
-
 // Register PWA Service Worker in production web builds (skip inside Capacitor native shell)
-if ('serviceWorker' in navigator && import.meta.env.PROD && window.location.protocol !== 'capacitor:') {
+if (!nativeAdsBeta && !captureGuest && 'serviceWorker' in navigator && import.meta.env.PROD && window.location.protocol !== 'capacitor:') {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
@@ -4638,6 +4747,7 @@ frameDriver.start({
     return true;
   },
   render: (now, dt) => {
+    sound.destination = engine.exploring ? (inTransit ? voyage(engine.stats.expeditionJumps).index : engine.flightStop) : -1;
     renderer.render(engine);
 
     if (snapReplayOpen && snapReplayCtx) {
@@ -4696,3 +4806,4 @@ frameDriver.start({
     }
   },
 });
+

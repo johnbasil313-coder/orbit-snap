@@ -1,4 +1,4 @@
-const CACHE_NAME = 'orbit-snap-v4';
+const CACHE_NAME = 'orbit-snap-v36';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -56,7 +56,9 @@ export function computeStatsChecksum(stats: PersistentStats): string {
     hapticsEnabled: _haptics,
     ...core
   } = stats;
-  const canonical = stableStringify(core);
+  // Preserve the Build 30 checksum for saves without Expedition activity.
+  const {expeditionJumps, expeditionBest, ...legacy} = core;
+  const canonical = stableStringify(!expeditionJumps && !expeditionBest ? legacy : core);
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
   for (let i = 0; i < canonical.length; i++) {

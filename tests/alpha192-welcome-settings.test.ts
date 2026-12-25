@@ -73,6 +73,9 @@ describe('Alpha 1.9.2 — Backward-Compatible 1.9.1 Backup Validation, Prior-Day
     delete legacyPayload.welcomeChoiceCompleted;
     delete legacyPayload.welcomeChoice;
     delete legacyPayload.hapticsEnabled;
+    // Legacy devices predate Expedition.
+    delete legacyPayload.expeditionJumps;
+    delete legacyPayload.expeditionBest;
 
     const legacyChecksum = legacyFe77ad0Checksum(legacyPayload);
     const legacyEnvelope = {
